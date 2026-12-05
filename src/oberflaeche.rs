@@ -1,0 +1,506 @@
+//! Fenster im Nexora-Stil: Seitenleiste links, Inhalt rechts, hell oder dunkel nach System.
+
+use crate::autostart;
+use crate::dienst::{self, Dienst, Phase};
+use crate::einstellungen::{Einstellungen, Variante};
+use crate::zugang::Zugang;
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(PartialEq, Clone, Copy)]
+enum Seite {
+    Freigabe,
+    Einstellungen,
+    Protokoll,
+}
+
+struct Farben {
+    bg: Color32,
+    flaeche: Color32,
+    seitenleiste: Color32,
+    text: Color32,
+    muted: Color32,
+    rand: Color32,
+    hover: Color32,
+    akzent: Color32,
+    gut: Color32,
+    warn: Color32,
+    schlecht: Color32,
+}
+
+const HELL: Farben = Farben {
+    bg: Color32::from_rgb(0xf7, 0xf7, 0xf6),
+    flaeche: Color32::WHITE,
+    seitenleiste: Color32::from_rgb(0xef, 0xef, 0xed),
+    text: Color32::from_rgb(0x37, 0x35, 0x2f),
+    muted: Color32::from_rgb(0x86, 0x84, 0x7f),
+    rand: Color32::from_rgb(0xe2, 0xe2, 0xdf),
+    hover: Color32::from_rgb(0xe7, 0xe7, 0xe4),
+    akzent: Color32::from_rgb(0x1b, 0x6e, 0xc2),
+    gut: Color32::from_rgb(0x1a, 0x7f, 0x37),
+    warn: Color32::from_rgb(0x8a, 0x5a, 0x0b),
+    schlecht: Color32::from_rgb(0xc0, 0x39, 0x2b),
+};
+
+const DUNKEL: Farben = Farben {
+    bg: Color32::from_rgb(0x1f, 0x1f, 0x1e),
+    flaeche: Color32::from_rgb(0x2a, 0x2a, 0x28),
+    seitenleiste: Color32::from_rgb(0x19, 0x19, 0x18),
+    text: Color32::from_rgb(0xe6, 0xe5, 0xe2),
+    muted: Color32::from_rgb(0x9a, 0x98, 0x92),
+    rand: Color32::from_rgb(0x3a, 0x3a, 0x37),
+    hover: Color32::from_rgb(0x33, 0x33, 0x30),
+    akzent: Color32::from_rgb(0x1b, 0x6e, 0xc2),
+    gut: Color32::from_rgb(0x6f, 0xcf, 0x83),
+    warn: Color32::from_rgb(0xe3, 0xc0, 0x4a),
+    schlecht: Color32::from_rgb(0xf2, 0x8b, 0x82),
+};
+
+pub struct App {
+    dienst: Dienst,
+    einst: Einstellungen,
+    entwurf: Einstellungen,
+    seite: Seite,
+    meldung: Option<(String, bool)>,
+    adressen: Vec<String>,
+    bild: Option<std::path::PathBuf>,
+    bild_angefordert: bool,
+    logo: Option<egui::TextureHandle>,
+    minimieren: bool,
+}
+
+impl App {
+    pub fn neu(
+        cc: &eframe::CreationContext<'_>,
+        bild: Option<std::path::PathBuf>,
+        seite: &str,
+    ) -> Self {
+        cc.egui_ctx
+            .options_mut(|o| o.theme_preference = egui::ThemePreference::System);
+        let einst = Einstellungen::laden();
+        let mut dienst = Dienst::neu();
+        if einst.sofort_freigeben || autostart::ist_hintergrund_start() {
+            dienst.starten(einst.clone());
+        }
+        let logo = crate::logo_rgba(64).map(|(w, h, px)| {
+            cc.egui_ctx.load_texture(
+                "logo",
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        Self {
+            dienst,
+            entwurf: einst.clone(),
+            einst,
+            seite: match seite {
+                "einstellungen" => Seite::Einstellungen,
+                "protokoll" => Seite::Protokoll,
+                _ => Seite::Freigabe,
+            },
+            meldung: None,
+            adressen: dienst::eigene_adressen(),
+            bild,
+            bild_angefordert: false,
+            logo,
+            minimieren: autostart::ist_hintergrund_start(),
+        }
+    }
+
+    fn farben(ctx: &egui::Context) -> &'static Farben {
+        if ctx.style().visuals.dark_mode {
+            &DUNKEL
+        } else {
+            &HELL
+        }
+    }
+
+    fn stil(ctx: &egui::Context) {
+        let f = Self::farben(ctx);
+        let mut s = (*ctx.style()).clone();
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.button_padding = Vec2::new(12.0, 6.0);
+        s.spacing.interact_size.y = 30.0;
+        let v = &mut s.visuals;
+        v.panel_fill = f.bg;
+        v.window_fill = f.flaeche;
+        v.extreme_bg_color = f.flaeche;
+        v.faint_bg_color = f.bg;
+        v.override_text_color = Some(f.text);
+        v.selection.bg_fill = f.akzent;
+        v.hyperlink_color = f.akzent;
+        for w in [&mut v.widgets.inactive, &mut v.widgets.noninteractive] {
+            w.bg_stroke = Stroke::new(1.0_f32, f.rand);
+            w.corner_radius = CornerRadius::same(6);
+        }
+        v.widgets.inactive.weak_bg_fill = f.flaeche;
+        v.widgets.inactive.bg_fill = f.flaeche;
+        v.widgets.hovered.weak_bg_fill = f.hover;
+        v.widgets.hovered.bg_fill = f.hover;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, f.rand);
+        v.widgets.hovered.corner_radius = CornerRadius::same(6);
+        v.widgets.active.corner_radius = CornerRadius::same(6);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, f.rand);
+        ctx.set_style(s);
+    }
+
+    fn karte(ui: &mut egui::Ui, titel: &str, inhalt: impl FnOnce(&mut egui::Ui)) {
+        let f = Self::farben(ui.ctx());
+        egui::Frame::new()
+            .fill(f.flaeche)
+            .stroke(Stroke::new(1.0_f32, f.rand))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(16)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(titel).strong().size(15.0));
+                ui.add_space(4.0);
+                inhalt(ui);
+            });
+        ui.add_space(12.0);
+    }
+
+    fn seitenleiste(&mut self, ctx: &egui::Context) {
+        let f = Self::farben(ctx);
+        egui::SidePanel::left("seitenleiste")
+            .exact_width(200.0)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(f.seitenleiste).inner_margin(12))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(t) = &self.logo {
+                        ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(26.0)));
+                    }
+                    ui.label(RichText::new("Lendr").strong().size(17.0));
+                });
+                ui.add_space(14.0);
+                for (s, name) in [
+                    (Seite::Freigabe, "Freigabe"),
+                    (Seite::Einstellungen, "Einstellungen"),
+                    (Seite::Protokoll, "Protokoll"),
+                ] {
+                    let aktiv = self.seite == s;
+                    let knopf = egui::Button::new(RichText::new(name).size(14.0))
+                        .fill(if aktiv { f.hover } else { Color32::TRANSPARENT })
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::new(ui.available_width(), 30.0));
+                    if ui.add(knopf).clicked() {
+                        self.seite = s;
+                    }
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.label(
+                        RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                            .color(f.muted)
+                            .size(12.0),
+                    );
+                });
+            });
+    }
+
+    fn seite_freigabe(&mut self, ui: &mut egui::Ui) {
+        let f = Self::farben(ui.ctx());
+        let (phase, schritt, fortschritt, geraete, build, rpc, aktiv, anz, abgew) = {
+            let g = self.dienst.zustand.lock().unwrap();
+            (
+                g.phase.clone(),
+                g.schritt.clone(),
+                g.fortschritt,
+                g.geraete.clone(),
+                g.build.clone(),
+                g.rpc_version.clone(),
+                g.aktiv.clone(),
+                g.verbindungen,
+                g.abgewiesen,
+            )
+        };
+        let laeuft = self.dienst.laeuft();
+
+        Self::karte(ui, "Freigabe", |ui| {
+            let (text, farbe) = match &phase {
+                Phase::Gestoppt => ("Aus".to_string(), f.muted),
+                Phase::Vorbereitung => ("Wird vorbereitet".to_string(), f.warn),
+                Phase::Laeuft if !aktiv.is_empty() => ("Verbunden".to_string(), f.gut),
+                Phase::Laeuft => ("Bereit, wartet auf Server".to_string(), f.gut),
+                Phase::Fehler(e) => (format!("Fehler: {e}"), f.schlecht),
+            };
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 5.0, farbe);
+                ui.label(RichText::new(text).color(farbe).size(15.0));
+            });
+            if phase == Phase::Vorbereitung {
+                if !schritt.is_empty() {
+                    ui.label(RichText::new(&schritt).color(f.muted));
+                }
+                if let Some((a, b)) = fortschritt
+                    && b > 0
+                {
+                    ui.add(egui::ProgressBar::new(a as f32 / b as f32).text(format!(
+                        "{} von {} MB",
+                        a / 1_048_576,
+                        b / 1_048_576
+                    )));
+                }
+            }
+            ui.add_space(6.0);
+            let (beschriftung, fuell) = if laeuft {
+                ("Freigabe beenden", f.schlecht)
+            } else {
+                ("Grafikkarte freigeben", f.akzent)
+            };
+            let knopf =
+                egui::Button::new(RichText::new(beschriftung).color(Color32::WHITE).size(14.0))
+                    .fill(fuell)
+                    .min_size(Vec2::new(200.0, 34.0));
+            if ui.add(knopf).clicked() {
+                if laeuft {
+                    self.dienst.stoppen();
+                } else {
+                    self.dienst.starten(self.einst.clone());
+                }
+            }
+        });
+
+        Self::karte(ui, "Auf dem Server eintragen", |ui| {
+            ui.label(
+                RichText::new(
+                    "Diese Angabe beim llama-server oder llama-cli des Servers anhängen. \
+                     Beide Seiten brauchen dieselbe llama.cpp-Build-Nummer.",
+                )
+                .color(f.muted),
+            );
+            for a in &self.adressen {
+                let zeile = format!("--rpc {a}:{}", self.einst.port);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&zeile).monospace());
+                    if ui.small_button("Kopieren").clicked() {
+                        ui.ctx().copy_text(zeile.clone());
+                    }
+                });
+            }
+            if let Some(b) = &build {
+                ui.label(format!("llama.cpp-Build: {b}"));
+            }
+            if let Some(r) = &rpc {
+                ui.label(RichText::new(format!("RPC-Protokoll {r}")).color(f.muted));
+            }
+        });
+
+        Self::karte(ui, "Grafikkarten", |ui| {
+            if geraete.is_empty() {
+                ui.label(RichText::new("Erscheinen, sobald die Freigabe läuft.").color(f.muted));
+            }
+            for g in &geraete {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&g.name).strong().monospace());
+                    ui.label(&g.beschreibung);
+                });
+            }
+        });
+
+        Self::karte(ui, "Verbindung", |ui| {
+            if aktiv.is_empty() {
+                ui.label(RichText::new("Kein Server verbunden").color(f.muted));
+            }
+            for (_, g, s) in &aktiv {
+                let sek = s.elapsed().as_secs();
+                ui.label(format!("{} seit {}:{:02} min", g, sek / 60, sek % 60));
+            }
+            ui.label(
+                RichText::new(format!("{anz} Verbindungen, {abgew} abgewiesen")).color(f.muted),
+            );
+        });
+    }
+
+    fn seite_einstellungen(&mut self, ui: &mut egui::Ui) {
+        let f = Self::farben(ui.ctx());
+        let mut e = self.entwurf.clone();
+        Self::karte(ui, "Netz", |ui| {
+            egui::Grid::new("netz")
+                .num_columns(2)
+                .spacing([12.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("Port");
+                    ui.add(egui::DragValue::new(&mut e.port).range(1024..=65535));
+                    ui.end_row();
+                    ui.label("Erlaubte Server");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut e.erlaubt)
+                            .hint_text("leer = alle privaten Netze")
+                            .desired_width(280.0),
+                    );
+                    ui.end_row();
+                });
+            ui.label(
+                RichText::new(
+                    "Adressen oder Netze, getrennt durch Komma, zum Beispiel 10.0.2.16 oder 192.168.1.0/24. \
+                     Andere Gegenstellen werden abgewiesen.",
+                )
+                .color(f.muted)
+                .size(12.0),
+            );
+        });
+        Self::karte(ui, "llama.cpp", |ui| {
+            egui::Grid::new("llama")
+                .num_columns(2)
+                .spacing([12.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("Fassung");
+                    egui::ComboBox::from_id_salt("variante")
+                        .selected_text(e.variante.name())
+                        .width(280.0)
+                        .show_ui(ui, |ui| {
+                            for v in Variante::alle() {
+                                ui.selectable_value(&mut e.variante, *v, v.name());
+                            }
+                        });
+                    ui.end_row();
+                    ui.label("Build");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut e.build)
+                            .hint_text("leer = neueste, z. B. b13019")
+                            .desired_width(280.0),
+                    );
+                    ui.end_row();
+                    ui.label("Geräte");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut e.geraete)
+                            .hint_text("leer = alle, z. B. CUDA0")
+                            .desired_width(280.0),
+                    );
+                    ui.end_row();
+                });
+            ui.label(
+                RichText::new("Der Server muss genau denselben Build verwenden, sonst passt das RPC-Protokoll nicht.")
+                    .color(f.muted)
+                    .size(12.0),
+            );
+        });
+        Self::karte(ui, "Verhalten", |ui| {
+            ui.checkbox(
+                &mut e.wach_halten,
+                "Rechner wach halten, solange freigegeben",
+            );
+            ui.checkbox(&mut e.autostart, "Beim Anmelden starten und freigeben");
+            ui.checkbox(&mut e.sofort_freigeben, "Beim Öffnen sofort freigeben");
+        });
+        self.entwurf = e;
+
+        let geaendert = self.entwurf != self.einst;
+        ui.horizontal(|ui| {
+            let knopf = egui::Button::new(RichText::new("Speichern").color(Color32::WHITE))
+                .fill(if geaendert { f.akzent } else { f.muted });
+            if ui.add_enabled(geaendert, knopf).clicked() {
+                self.speichern();
+            }
+            if geaendert && ui.button("Verwerfen").clicked() {
+                self.entwurf = self.einst.clone();
+            }
+        });
+        if let Some((m, gut)) = &self.meldung {
+            ui.label(RichText::new(m).color(if *gut { f.gut } else { f.schlecht }));
+        }
+    }
+
+    fn speichern(&mut self) {
+        if let Err(e) = Zugang::aus_text(&self.entwurf.erlaubt) {
+            self.meldung = Some((e, false));
+            return;
+        }
+        if self.entwurf.autostart != self.einst.autostart
+            && let Err(e) = autostart::setzen(self.entwurf.autostart)
+        {
+            self.meldung = Some((format!("Autostart: {e}"), false));
+            return;
+        }
+        self.entwurf.build = self.entwurf.build.trim().to_string();
+        match self.entwurf.speichern() {
+            Ok(()) => {
+                let neu_starten = self.dienst.laeuft();
+                self.einst = self.entwurf.clone();
+                if neu_starten {
+                    self.dienst.stoppen();
+                    self.dienst.starten(self.einst.clone());
+                    self.meldung = Some(("Gespeichert, Freigabe neu gestartet".into(), true));
+                } else {
+                    self.meldung = Some(("Gespeichert".into(), true));
+                }
+            }
+            Err(e) => self.meldung = Some((format!("Speichern fehlgeschlagen: {e}"), false)),
+        }
+    }
+
+    fn seite_protokoll(&mut self, ui: &mut egui::Ui) {
+        let zeilen: Vec<String> = self
+            .dienst
+            .zustand
+            .lock()
+            .unwrap()
+            .protokoll
+            .iter()
+            .cloned()
+            .collect();
+        Self::karte(ui, "Protokoll", |ui| {
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(true)
+                .max_height(ui.available_height() - 40.0)
+                .show(ui, |ui| {
+                    for z in &zeilen {
+                        ui.label(RichText::new(z).monospace().size(12.0));
+                    }
+                });
+            if ui.small_button("Alles kopieren").clicked() {
+                ui.ctx().copy_text(zeilen.join("\n"));
+            }
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if std::mem::take(&mut self.minimieren) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        Self::stil(ctx);
+        self.seitenleiste(ctx);
+        let f = Self::farben(ctx);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(f.bg).inner_margin(20))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| match self.seite {
+                    Seite::Freigabe => self.seite_freigabe(ui),
+                    Seite::Einstellungen => self.seite_einstellungen(ui),
+                    Seite::Protokoll => self.seite_protokoll(ui),
+                });
+            });
+
+        // Bild für Prüfungen ohne Bildschirm: nach ein paar Bildern aufnehmen und beenden.
+        if let Some(pfad) = self.bild.clone() {
+            if !self.bild_angefordert && ctx.cumulative_pass_nr() > 5 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                self.bild_angefordert = true;
+            }
+            let bild = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Screenshot { image, .. } => Some(Arc::clone(image)),
+                    _ => None,
+                })
+            });
+            if let Some(b) = bild {
+                let [w, h] = b.size;
+                let px: Vec<u8> = b.pixels.iter().flat_map(|c| c.to_array()).collect();
+                if let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, px) {
+                    let _ = img.save(&pfad);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.dienst.stoppen();
+    }
+}
