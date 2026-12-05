@@ -98,6 +98,13 @@ fn main() {
     kinder_binden();
 
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(unix)]
+    if let Some(i) = args.iter().position(|a| a == "--waechter") {
+        if let Some(pid) = args.get(i + 1).and_then(|p| p.parse().ok()) {
+            dienst::waechter(pid);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--ohne-fenster") {
         ohne_fenster();
         return;

@@ -211,6 +211,43 @@ fn reste_beenden(z: &Geteilt) {
     let _ = std::fs::remove_file(pid_datei());
 }
 
+/// macOS und Linux beenden Kindprozesse nicht mit dem Elternprozess. Ein kleiner Wächter
+/// (Lendr selbst mit `--waechter`) beendet den RPC-Dienst, sobald Lendr verschwindet, auch
+/// nach einem Absturz oder `kill -9`.
+#[cfg(unix)]
+fn waechter_starten(kind_pid: u32) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe)
+            .args(["--waechter", &kind_pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
+/// Läuft als eigener Prozess, Elternprozess ist Lendr.
+#[cfg(unix)]
+pub fn waechter(kind_pid: u32) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let eltern = std::os::unix::process::parent_id();
+    let pid = Pid::from_u32(kind_pid);
+    let mut sys = System::new();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let Some(p) = sys.process(pid) else { return };
+        if std::os::unix::process::parent_id() != eltern {
+            p.kill();
+            return;
+        }
+    }
+}
+
 fn freier_port() -> Result<u16, String> {
     std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
@@ -288,6 +325,8 @@ fn ausfuehren(
         .spawn()
         .map_err(|f| format!("RPC-Dienst startet nicht: {f}"))?;
     let _ = std::fs::write(pid_datei(), kind.id().to_string());
+    #[cfg(unix)]
+    waechter_starten(kind.id());
     ausgabe_lesen(z.clone(), kind.stdout.take().unwrap());
     ausgabe_lesen(z.clone(), kind.stderr.take().unwrap());
 
