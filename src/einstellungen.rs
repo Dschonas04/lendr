@@ -48,7 +48,7 @@ pub struct Einstellungen {
     /// Port, auf dem Lendr im Netz lauscht.
     pub port: u16,
     /// Erlaubte Gegenstellen: IP-Adressen oder Netze (z. B. `10.0.2.16, 192.168.1.0/24`).
-    /// Leer heißt: nur private Netze.
+    /// Pflicht: ohne Eintrag gibt Lendr nichts frei.
     pub erlaubt: String,
     /// Feste llama.cpp-Build-Nummer wie `b13019`, leer heißt neueste.
     pub build: String,

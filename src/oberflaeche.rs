@@ -328,15 +328,15 @@ impl App {
                     ui.label("Erlaubte Server");
                     ui.add(
                         egui::TextEdit::singleline(&mut e.erlaubt)
-                            .hint_text("leer = alle privaten Netze")
+                            .hint_text("z. B. 10.0.2.16")
                             .desired_width(280.0),
                     );
                     ui.end_row();
                 });
             ui.label(
                 RichText::new(
-                    "Adressen oder Netze, getrennt durch Komma, zum Beispiel 10.0.2.16 oder 192.168.1.0/24. \
-                     Andere Gegenstellen werden abgewiesen.",
+                    "Pflichtfeld: Adressen oder Netze, getrennt durch Komma, zum Beispiel 10.0.2.16 oder \
+                     192.168.1.0/24. Andere Gegenstellen werden abgewiesen.",
                 )
                 .color(f.muted)
                 .size(12.0),
@@ -405,7 +405,9 @@ impl App {
     }
 
     fn speichern(&mut self) {
-        if let Err(e) = Zugang::aus_text(&self.entwurf.erlaubt) {
+        if !self.entwurf.erlaubt.trim().is_empty()
+            && let Err(e) = Zugang::aus_text(&self.entwurf.erlaubt)
+        {
             self.meldung = Some((e, false));
             return;
         }

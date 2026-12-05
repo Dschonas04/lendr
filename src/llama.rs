@@ -371,4 +371,16 @@ mod tests {
         assert_eq!(pakete_waehlen(&r, Variante::Cuda13).unwrap().len(), 2);
         assert_eq!(pakete_waehlen(&r, Variante::Vulkan).unwrap().len(), 1);
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_pakete() {
+        let r = rel(&[
+            "llama-b13019-bin-macos-arm64.tar.gz",
+            "llama-b13019-bin-macos-x64.tar.gz",
+        ]);
+        let p = pakete_waehlen(&r, Variante::Metal).unwrap();
+        assert_eq!(p.len(), 1);
+        assert!(p[0].name.ends_with(&format!("-{}.tar.gz", arch())));
+    }
 }

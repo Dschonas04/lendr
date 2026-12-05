@@ -13,32 +13,23 @@ pub struct Zugang {
     netze: Vec<IpNet>,
 }
 
-/// Private Netze, die ohne eigene Liste erlaubt sind.
-const PRIVAT: &[&str] = &[
-    "10.0.0.0/8",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-    "127.0.0.0/8",
-    "fc00::/7",
-    "fe80::/10",
-    "::1/128",
-];
-
 impl Zugang {
-    /// Liest eine Liste wie `10.0.2.16, 192.168.1.0/24`. Leer heißt: nur private Netze.
+    /// Liest eine Liste wie `10.0.2.16, 192.168.1.0/24`. Eine leere Liste ist ein Fehler:
+    /// ohne ausdrücklich erlaubte Server gibt Lendr nichts frei.
     pub fn aus_text(text: &str) -> Result<Self, String> {
         let teile: Vec<&str> = text
             .split([',', ';', ' ', '\n'])
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .collect();
-        let quellen: Vec<&str> = if teile.is_empty() {
-            PRIVAT.to_vec()
-        } else {
-            teile
-        };
+        if teile.is_empty() {
+            return Err(
+                "Bitte unter Einstellungen die Adresse des Servers bei „Erlaubte Server“ eintragen"
+                    .into(),
+            );
+        }
         let mut netze = Vec::new();
-        for t in quellen {
+        for t in teile {
             let netz = if t.contains('/') {
                 IpNet::from_str(t).map_err(|_| format!("„{t}“ ist kein gültiges Netz"))?
             } else {
@@ -70,12 +61,9 @@ mod tests {
     }
 
     #[test]
-    fn leer_heisst_privat() {
-        let z = Zugang::aus_text("").unwrap();
-        assert!(z.erlaubt(ip("10.0.2.16")));
-        assert!(z.erlaubt(ip("192.168.178.20")));
-        assert!(!z.erlaubt(ip("8.8.8.8")));
-        assert!(!z.erlaubt(ip("172.32.0.1")));
+    fn leer_ist_nicht_erlaubt() {
+        assert!(Zugang::aus_text("").is_err());
+        assert!(Zugang::aus_text(" , ").is_err());
     }
 
     #[test]

@@ -13,7 +13,7 @@ Lendr nutzt dafür den RPC-Dienst von llama.cpp und nimmt dir alles drumherum ab
   Vulkan, Apple Metal oder nur Prozessor) und auf Wunsch genau in der Build-Nummer des Servers.
 - **Lässt nur erlaubte Server durch.** Der RPC-Dienst von llama.cpp hat keine Anmeldung.
   Lendr startet ihn nur auf `127.0.0.1` und reicht Verbindungen von außen nur weiter, wenn
-  die Adresse in der Liste steht (ohne Liste: nur private Netze).
+  die Adresse in der Liste steht. Ohne eingetragenen Server gibt Lendr nichts frei.
 - **Trennt tote Verbindungen.** Stürzt der Server ab oder fällt das Netz weg, bliebe der
   RPC-Dienst sonst hängen und nähme keine neue Verbindung mehr an.
 - **Hält den Rechner wach**, solange freigegeben ist. Der Bildschirm darf trotzdem ausgehen.
@@ -68,6 +68,14 @@ Messung im Heimnetz (1 Gbit/s), gemma4 26B A4B, nur die geliehene RTX 5080 über
 |---|---|---|
 | direkt am RPC-Dienst | 4085 | 65 |
 | über Lendr | 3577 | 61 |
+
+## Sicherheit
+
+- Die Verbindung zwischen Server und Lendr ist nicht verschlüsselt und hat keine Anmeldung,
+  geschützt wird nur über die Absenderadresse. Lendr gehört deshalb in ein vertrauenswürdiges
+  Heimnetz, nicht ins Internet.
+- Der RPC-Dienst lauscht intern auf `127.0.0.1`. Programme, die auf demselben Rechner laufen,
+  können ihn erreichen. Wer dort schon Programme ausführt, hat die Grafikkarte aber ohnehin.
 
 ## Dateien
 
