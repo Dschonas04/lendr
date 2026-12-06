@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,16 @@ func TestTeile(t *testing.T) {
 	}
 	if len(teile("x.gguf")) != 1 {
 		t.Fatal("ungeteilt")
+	}
+}
+
+func TestOeffentlich(t *testing.T) {
+	for _, x := range []string{"10.0.2.16", "127.0.0.1", "192.168.1.1", "100.64.1.1", "169.254.1.1", "::1", "fd00::1"} {
+		if oeffentlich(net.ParseIP(x)) {
+			t.Fatal(x)
+		}
+	}
+	if !oeffentlich(net.ParseIP("18.164.1.1")) {
+		t.Fatal("öffentlich")
 	}
 }

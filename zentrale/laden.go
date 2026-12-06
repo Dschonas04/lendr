@@ -151,10 +151,7 @@ func (l *Lader) herunterladen(adresse, ziel string, abbruch chan struct{}) error
 		return err
 	}
 	req.Header.Set("User-Agent", "Lendr-Zentrale")
-	if err := weiterleitungPruefen(req, nil); err != nil {
-		return err
-	}
-	a, err := (&http.Client{CheckRedirect: weiterleitungPruefen}).Do(req)
+	a, err := downloadClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -225,25 +222,42 @@ func (l *Lader) herunterladen(adresse, ziel string, abbruch chan struct{}) error
 	return os.Rename(teil, ziel)
 }
 
-// weiterleitungPruefen: Hugging Face leitet auf sein CDN weiter. Erlaubt sind nur https
-// und Namen, die nicht auf interne Adressen zeigen.
-func weiterleitungPruefen(req *http.Request, vorher []*http.Request) error {
-	if len(vorher) >= 10 {
-		return errors.New("zu viele Weiterleitungen")
-	}
-	if req.URL.Scheme != "https" {
-		return errors.New("Weiterleitung ohne https")
-	}
-	ips, err := net.LookupIP(req.URL.Hostname())
-	if err != nil {
-		return err
-	}
-	for _, ip := range ips {
-		if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
-			return errors.New("Weiterleitung ins lokale Netz")
+// Downloads gehen nur ins Internet: geprüft wird die Adresse, mit der wirklich verbunden
+// wird (beim Wählen), damit weder Weiterleitungen noch DNS-Tricks ins lokale Netz führen.
+func oeffentlich(ip net.IP) bool {
+	cgnat := &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+	return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() || cgnat.Contains(ip))
+}
+
+var downloadClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout: 15 * time.Second,
+			Control: func(_, adresse string, _ syscall.RawConn) error {
+				host, _, err := net.SplitHostPort(adresse)
+				if err != nil {
+					return err
+				}
+				if ip := net.ParseIP(host); ip == nil || !oeffentlich(ip) {
+					return errors.New("Ziel im lokalen Netz, abgelehnt")
+				}
+				return nil
+			},
+		}).DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+	},
+	CheckRedirect: func(req *http.Request, vorher []*http.Request) error {
+		if len(vorher) >= 10 {
+			return errors.New("zu viele Weiterleitungen")
 		}
-	}
-	return nil
+		if req.URL.Scheme != "https" {
+			return errors.New("Weiterleitung ohne https")
+		}
+		return nil
+	},
 }
 
 func freierPlatz(ordner string) uint64 {
