@@ -1,11 +1,13 @@
 //! Fenster im Nexora-Stil: Seitenleiste links, Inhalt rechts, hell oder dunkel nach System.
 
+use crate::aktualisierung::{self, Neuer};
 use crate::autostart;
-use crate::dienst::{self, Dienst, Phase};
+use crate::dienst::{self, Dienst, Geteilt, Phase};
 use crate::einstellungen::{Einstellungen, Variante};
+use crate::hintergrund::{self, Symbol};
 use crate::zugang::Zugang;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -58,7 +60,10 @@ const DUNKEL: Farben = Farben {
 };
 
 pub struct App {
-    dienst: Dienst,
+    dienst: Arc<Mutex<Dienst>>,
+    zustand: Geteilt,
+    symbol: Option<Symbol>,
+    neuer: Arc<Mutex<Option<Neuer>>>,
     einst: Einstellungen,
     entwurf: Einstellungen,
     seite: Seite,
@@ -80,8 +85,19 @@ impl App {
             .options_mut(|o| o.theme_preference = egui::ThemePreference::System);
         let einst = Einstellungen::laden();
         let mut dienst = Dienst::neu();
-        if einst.sofort_freigeben || autostart::ist_hintergrund_start() {
+        if bild.is_none() && (einst.sofort_freigeben || autostart::ist_hintergrund_start()) {
             dienst.starten(einst.clone());
+        }
+        let zustand = dienst.zustand.clone();
+        let dienst = Arc::new(Mutex::new(dienst));
+        let symbol = if bild.is_none() {
+            Symbol::neu(dienst.clone())
+        } else {
+            None
+        };
+        let neuer = Arc::new(Mutex::new(None));
+        if bild.is_none() {
+            aktualisierung::pruefen(neuer.clone());
         }
         let logo = crate::logo_rgba(64).map(|(w, h, px)| {
             cc.egui_ctx.load_texture(
@@ -92,6 +108,9 @@ impl App {
         });
         Self {
             dienst,
+            zustand,
+            symbol,
+            neuer,
             entwurf: einst.clone(),
             einst,
             seite: match seite {
@@ -104,7 +123,8 @@ impl App {
             bild,
             bild_angefordert: false,
             logo,
-            minimieren: autostart::ist_hintergrund_start(),
+            // Windows startet dann schon unsichtbar, macOS legt das Fenster ins Dock.
+            minimieren: autostart::ist_hintergrund_start() && !cfg!(windows),
         }
     }
 
@@ -202,7 +222,7 @@ impl App {
     fn seite_freigabe(&mut self, ui: &mut egui::Ui) {
         let f = Self::farben(ui.ctx());
         let (phase, schritt, fortschritt, geraete, build, rpc, aktiv, anz, abgew) = {
-            let g = self.dienst.zustand.lock().unwrap();
+            let g = self.zustand.lock().unwrap();
             (
                 g.phase.clone(),
                 g.schritt.clone(),
@@ -215,7 +235,26 @@ impl App {
                 g.abgewiesen,
             )
         };
-        let laeuft = self.dienst.laeuft();
+        let laeuft = self.dienst.lock().unwrap().laeuft();
+
+        let neuer = self.neuer.lock().unwrap().clone();
+        if let Some(n) = neuer {
+            egui::Frame::new()
+                .fill(f.akzent.gamma_multiply(0.15))
+                .stroke(Stroke::new(1.0_f32, f.akzent))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Lendr {} ist erschienen.", n.version));
+                        if ui.link("Herunterladen").clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(&n.adresse));
+                        }
+                    });
+                });
+            ui.add_space(12.0);
+        }
 
         Self::karte(ui, "Freigabe", |ui| {
             let (text, farbe) = match &phase {
@@ -255,10 +294,11 @@ impl App {
                     .fill(fuell)
                     .min_size(Vec2::new(200.0, 34.0));
             if ui.add(knopf).clicked() {
+                let mut d = self.dienst.lock().unwrap();
                 if laeuft {
-                    self.dienst.stoppen();
+                    d.stoppen();
                 } else {
-                    self.dienst.starten(self.einst.clone());
+                    d.starten(self.einst.clone());
                 }
             }
         });
@@ -385,6 +425,17 @@ impl App {
             );
             ui.checkbox(&mut e.autostart, "Beim Anmelden starten und freigeben");
             ui.checkbox(&mut e.sofort_freigeben, "Beim Öffnen sofort freigeben");
+            if hintergrund::MIT_SYMBOL {
+                ui.label(
+                    RichText::new(if cfg!(windows) {
+                        "Schließt du das Fenster während der Freigabe, läuft Lendr im Infobereich der Taskleiste weiter."
+                    } else {
+                        "Schließt du das Fenster während der Freigabe, läuft Lendr in der Menüleiste weiter."
+                    })
+                    .color(f.muted)
+                    .size(12.0),
+                );
+            }
         });
         self.entwurf = e;
 
@@ -420,11 +471,12 @@ impl App {
         self.entwurf.build = self.entwurf.build.trim().to_string();
         match self.entwurf.speichern() {
             Ok(()) => {
-                let neu_starten = self.dienst.laeuft();
+                let mut d = self.dienst.lock().unwrap();
+                let neu_starten = d.laeuft();
                 self.einst = self.entwurf.clone();
                 if neu_starten {
-                    self.dienst.stoppen();
-                    self.dienst.starten(self.einst.clone());
+                    d.stoppen();
+                    d.starten(self.einst.clone());
                     self.meldung = Some(("Gespeichert, Freigabe neu gestartet".into(), true));
                 } else {
                     self.meldung = Some(("Gespeichert".into(), true));
@@ -436,7 +488,6 @@ impl App {
 
     fn seite_protokoll(&mut self, ui: &mut egui::Ui) {
         let zeilen: Vec<String> = self
-            .dienst
             .zustand
             .lock()
             .unwrap()
@@ -464,6 +515,19 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if std::mem::take(&mut self.minimieren) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        let laeuft = self.dienst.lock().unwrap().laeuft();
+        if let Some(s) = &mut self.symbol {
+            s.abgleichen(laeuft);
+        }
+        // Schließen während der Freigabe: Fenster weg, Lendr läuft im Symbol weiter.
+        if ctx.input(|i| i.viewport().close_requested())
+            && laeuft
+            && self.symbol.is_some()
+            && hintergrund::MIT_SYMBOL
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            hintergrund::verstecken(ctx);
         }
         Self::stil(ctx);
         self.seitenleiste(ctx);
@@ -503,6 +567,6 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.dienst.stoppen();
+        self.dienst.lock().unwrap().stoppen();
     }
 }

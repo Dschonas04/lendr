@@ -1,0 +1,199 @@
+//! Alles, was Lendr im Hintergrund weiterlaufen lässt: nur eine Instanz, Fenster verstecken
+//! und wieder zeigen, Symbol im Infobereich (Windows) bzw. in der Menüleiste (macOS).
+
+use crate::dienst::Dienst;
+use eframe::egui;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+/// Lokaler Port, über den eine zweite Instanz die erste bittet, ihr Fenster zu zeigen.
+const INSTANZ_PORT: u16 = 47853;
+const BITTE: &[u8] = b"lendr-zeigen\n";
+
+static KONTEXT: OnceLock<egui::Context> = OnceLock::new();
+#[cfg(windows)]
+static FENSTER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Läuft schon ein Lendr, wird dessen Fenster gezeigt und `None` zurückgegeben.
+pub fn einzige_instanz() -> Option<TcpListener> {
+    if let Ok(mut s) = TcpStream::connect_timeout(
+        &(Ipv4Addr::LOCALHOST, INSTANZ_PORT).into(),
+        Duration::from_millis(500),
+    ) {
+        let _ = s.write_all(BITTE);
+        return None;
+    }
+    // Belegt ein fremdes Programm den Port, trotzdem starten.
+    Some(
+        TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT))
+            .unwrap_or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("lokaler Port")),
+    )
+}
+
+/// Nimmt Bitten weiterer Instanzen an.
+pub fn instanz_lauschen(l: TcpListener) {
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut s = s;
+            let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut puffer = [0u8; 16];
+            if let Ok(n) = s.read(&mut puffer)
+                && &puffer[..n] == BITTE
+            {
+                zeigen();
+            }
+        }
+    });
+}
+
+pub fn einrichten(cc: &eframe::CreationContext<'_>) {
+    let _ = KONTEXT.set(cc.egui_ctx.clone());
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(h) = cc.window_handle()
+            && let RawWindowHandle::Win32(w) = h.as_raw()
+        {
+            FENSTER.store(w.hwnd.get(), std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Holt das Fenster nach vorn. Darf aus jedem Faden gerufen werden.
+pub fn zeigen() {
+    // Ein verstecktes Fenster bekommt unter Windows keine Zeichenaufrufe mehr, egui würde den
+    // Befehl also nie ausführen. Deshalb direkt über die Windows-Schnittstelle.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let h = FENSTER.load(std::sync::atomic::Ordering::Relaxed)
+            as windows_sys::Win32::Foundation::HWND;
+        if !h.is_null() {
+            ShowWindow(h, SW_SHOW);
+            ShowWindow(h, SW_RESTORE);
+            SetForegroundWindow(h);
+        }
+    }
+    if let Some(ctx) = KONTEXT.get() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+}
+
+/// Fenster weg, Lendr läuft weiter.
+pub fn verstecken(ctx: &egui::Context) {
+    if cfg!(windows) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    } else {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
+}
+
+/// Gibt es ein Symbol im Infobereich bzw. in der Menüleiste?
+pub const MIT_SYMBOL: bool = cfg!(any(windows, target_os = "macos"));
+
+#[cfg(any(windows, target_os = "macos"))]
+pub struct Symbol {
+    _symbol: tray_icon::TrayIcon,
+    freigabe: tray_icon::menu::CheckMenuItem,
+    zuletzt: Option<bool>,
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub struct Symbol;
+
+#[cfg(any(windows, target_os = "macos"))]
+impl Symbol {
+    pub fn neu(dienst: Arc<Mutex<Dienst>>) -> Option<Self> {
+        use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+        use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+        let oeffnen = MenuItem::new("Lendr öffnen", true, None);
+        let freigabe = CheckMenuItem::new("Grafikkarte freigegeben", true, false, None);
+        let beenden = MenuItem::new("Lendr beenden", true, None);
+        let menue = Menu::new();
+        menue
+            .append_items(&[
+                &oeffnen,
+                &PredefinedMenuItem::separator(),
+                &freigabe,
+                &PredefinedMenuItem::separator(),
+                &beenden,
+            ])
+            .ok()?;
+
+        // macOS: einfarbiges Vorlagenbild, das sich hellem und dunklem Menübalken anpasst.
+        let (w, h, px) = if cfg!(target_os = "macos") {
+            crate::bild_rgba(crate::SYMBOL_PNG, 44)?
+        } else {
+            crate::bild_rgba(crate::LOGO_PNG, 32)?
+        };
+        let symbol = TrayIconBuilder::new()
+            .with_menu(Box::new(menue))
+            .with_tooltip("Lendr")
+            .with_icon(tray_icon::Icon::from_rgba(px, w, h).ok()?)
+            .with_icon_as_template(cfg!(target_os = "macos"))
+            .with_menu_on_left_click(cfg!(target_os = "macos"))
+            .build()
+            .ok()?;
+
+        let (id_oeffnen, id_freigabe, id_beenden) = (
+            oeffnen.id().clone(),
+            freigabe.id().clone(),
+            beenden.id().clone(),
+        );
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            if e.id == id_oeffnen {
+                zeigen();
+            } else if e.id == id_freigabe {
+                let mut d = dienst.lock().unwrap();
+                if d.laeuft() {
+                    d.stoppen();
+                } else {
+                    d.starten(crate::einstellungen::Einstellungen::laden());
+                }
+                if let Some(ctx) = KONTEXT.get() {
+                    ctx.request_repaint();
+                }
+            } else if e.id == id_beenden {
+                dienst.lock().unwrap().stoppen();
+                std::process::exit(0);
+            }
+        }));
+        TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                zeigen();
+            }
+        }));
+        Some(Self {
+            _symbol: symbol,
+            freigabe,
+            zuletzt: None,
+        })
+    }
+
+    /// Haken im Menü an den echten Zustand angleichen.
+    pub fn abgleichen(&mut self, laeuft: bool) {
+        if self.zuletzt != Some(laeuft) {
+            self.freigabe.set_checked(laeuft);
+            self.zuletzt = Some(laeuft);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl Symbol {
+    pub fn neu(_dienst: Arc<Mutex<Dienst>>) -> Option<Self> {
+        None
+    }
+    pub fn abgleichen(&mut self, _laeuft: bool) {}
+}

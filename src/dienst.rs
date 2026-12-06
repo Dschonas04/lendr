@@ -93,12 +93,7 @@ pub fn log(z: &Geteilt, text: impl Into<String>) {
 }
 
 fn uhrzeit() -> String {
-    let s = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    // Ortszeit ohne Zeitzonen-Bibliothek ist unzuverlässig, deshalb UTC.
-    format!("{:02}:{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60, s % 60)
+    chrono::Local::now().format("%d.%m. %H:%M:%S").to_string()
 }
 
 /// Unter Windows kein Konsolenfenster für Hilfsprogramme öffnen.

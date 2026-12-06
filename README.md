@@ -7,6 +7,8 @@ Lendr leiht die Grafikkarte eines Windows-PCs oder Macs an einen
 verteilt ein Sprachmodell dann über seine eigenen Grafikkarten und die des geliehenen
 Rechners, so passen größere Modelle in den gemeinsamen Grafikspeicher.
 
+<p align="center"><img src="docs/freigabe.png" width="640" alt="Lendr: Freigabe"></p>
+
 Lendr nutzt dafür den RPC-Dienst von llama.cpp und nimmt dir alles drumherum ab:
 
 - **Lädt llama.cpp selbst herunter**, passend zur Grafikkarte (NVIDIA CUDA 13 oder 12,
@@ -19,18 +21,26 @@ Lendr nutzt dafür den RPC-Dienst von llama.cpp und nimmt dir alles drumherum ab
 - **Hält den Rechner wach**, solange freigegeben ist. Der Bildschirm darf trotzdem ausgehen.
 - **Startet auf Wunsch beim Anmelden** (Windows: Run-Schlüssel des Benutzers, macOS:
   LaunchAgent, beides ohne Administratorrechte).
+- **Läuft im Hintergrund weiter:** Schließt du das Fenster während der Freigabe, bleibt Lendr
+  als Symbol im Infobereich (Windows) bzw. in der Menüleiste (macOS). Dort lässt sich die
+  Freigabe auch an- und ausschalten.
+- **Meldet Updates** in der App, sobald auf GitHub eine neue Version erscheint.
 - **Räumt auf:** Beendest du Lendr, endet auch der RPC-Dienst.
 
 ## Installation
 
 Unter [Releases](https://github.com/Dschonas04/lendr/releases):
 
-- **Windows:** `Lendr.exe` herunterladen und starten. Beim ersten Freigeben fragt die
-  Windows-Firewall, ob Lendr im privaten Netz erreichbar sein darf.
+- **Windows:** `Lendr-Setup.exe` herunterladen und ausführen. Installiert wird pro Benutzer
+  nach `%LOCALAPPDATA%\Programs\Lendr`, ohne Administratorrechte, mit Eintrag im Startmenü.
+  Deinstallieren über Einstellungen, Apps. Wer nichts installieren will, nimmt `Lendr.exe`.
+  Beim ersten Freigeben fragt die Windows-Firewall, ob Lendr im privaten Netz erreichbar sein darf.
 - **macOS:** `Lendr.dmg` öffnen und Lendr nach Programme ziehen. Die App ist nicht von
   Apple beglaubigt: beim ersten Start mit Rechtsklick auf Lendr, dann Öffnen.
 
 ## Benutzung
+
+<p align="center"><img src="docs/einstellungen.png" width="640" alt="Lendr: Einstellungen"></p>
 
 1. Lendr öffnen, unter **Einstellungen** die Adresse des Servers bei **Erlaubte Server**
    eintragen (z. B. `10.0.2.16`) und bei **Build** dieselbe llama.cpp-Build-Nummer wie
@@ -52,8 +62,20 @@ Lendr --ohne-fenster
 ```
 
 gibt mit den gespeicherten Einstellungen frei und schreibt das Protokoll auf die Konsole,
-praktisch per SSH. Weitere Schalter: `--hintergrund` (minimiert starten und sofort
-freigeben), `--version`.
+praktisch per SSH. Weitere Schalter: `--hintergrund` (ohne Fenster im Infobereich starten
+und sofort freigeben, so startet auch der Autostart), `--version`.
+
+## Mehrere Rechner
+
+Der Server kann beliebig viele Lendr-Rechner gleichzeitig nutzen, die Adressen werden mit
+Komma getrennt:
+
+```sh
+llama-server -m modell.gguf -ngl 999 --rpc 192.168.1.20:50052,192.168.1.21:50052
+```
+
+llama.cpp verteilt die Schichten nach freiem Grafikspeicher. Rechner im WLAN bremsen dabei
+spürbar, ein Kabel lohnt sich.
 
 ## Was bringt das?
 
@@ -83,6 +105,10 @@ Messung im Heimnetz (1 Gbit/s), gemma4 26B A4B, nur die geliehene RTX 5080 über
 |---|---|---|
 | Einstellungen | `%APPDATA%\Lendr\einstellungen.json` | `~/Library/Application Support/Lendr/einstellungen.json` |
 | llama.cpp und Protokoll | `%LOCALAPPDATA%\Lendr` | `~/Library/Application Support/Lendr` |
+
+## Änderungen
+
+Siehe [CHANGELOG.md](CHANGELOG.md).
 
 ## Selbst bauen
 

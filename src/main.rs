@@ -3,13 +3,15 @@
 //!
 //! Aufruf:
 //!   lendr                  Fenster öffnen
-//!   lendr --hintergrund    minimiert starten und sofort freigeben (Autostart)
+//!   lendr --hintergrund    ohne Fenster im Infobereich starten und freigeben (Autostart)
 //!   lendr --ohne-fenster   nur freigeben, Ausgabe auf der Konsole (z. B. per SSH)
 //!   lendr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
 
+mod aktualisierung;
 mod autostart;
 mod dienst;
 mod einstellungen;
+mod hintergrund;
 mod llama;
 mod oberflaeche;
 mod wach;
@@ -17,11 +19,14 @@ mod zugang;
 
 use std::sync::Arc;
 
-const LOGO_PNG: &[u8] = include_bytes!("../assets/lendr.png");
+pub const LOGO_PNG: &[u8] = include_bytes!("../assets/lendr.png");
+/// Nur das Symbol, weiß auf durchsichtig (Menüleiste unter macOS).
+#[allow(dead_code)]
+pub const SYMBOL_PNG: &[u8] = include_bytes!("../assets/lendr-symbol.png");
 
-/// Logo als RGBA-Pixel in der gewünschten Größe.
-pub fn logo_rgba(groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let bild = image::load_from_memory(LOGO_PNG).ok()?.to_rgba8();
+/// Bild als RGBA-Pixel in der gewünschten Größe.
+pub fn bild_rgba(png: &[u8], groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let bild = image::load_from_memory(png).ok()?.to_rgba8();
     let klein = image::imageops::resize(
         &bild,
         groesse,
@@ -29,6 +34,10 @@ pub fn logo_rgba(groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
         image::imageops::FilterType::Lanczos3,
     );
     Some((groesse, groesse, klein.into_raw()))
+}
+
+pub fn logo_rgba(groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
+    bild_rgba(LOGO_PNG, groesse)
 }
 
 /// Unter Windows alle Kindprozesse an Lendr binden: endet Lendr (auch durch Absturz oder
@@ -125,10 +134,24 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned()
         .unwrap_or_default();
+    // Nur eine Instanz: ein zweiter Start holt das vorhandene Fenster nach vorn.
+    let instanz = if bild.is_none() {
+        match hintergrund::einzige_instanz() {
+            Some(l) => Some(l),
+            None => return,
+        }
+    } else {
+        None
+    };
+
+    // Autostart unter Windows: gleich ins Symbol im Infobereich, ohne Fenster.
+    let versteckt = autostart::ist_hintergrund_start() && cfg!(windows);
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Lendr")
+        .with_app_id("io.github.dschonas04.lendr")
         .with_inner_size([860.0, 620.0])
-        .with_min_inner_size([640.0, 460.0]);
+        .with_min_inner_size([640.0, 460.0])
+        .with_visible(!versteckt);
     if let Some((w, h, rgba)) = logo_rgba(256) {
         viewport = viewport.with_icon(Arc::new(eframe::egui::IconData {
             rgba,
@@ -143,6 +166,12 @@ fn main() {
     let _ = eframe::run_native(
         "Lendr",
         optionen,
-        Box::new(move |cc| Ok(Box::new(oberflaeche::App::neu(cc, bild, &seite)))),
+        Box::new(move |cc| {
+            hintergrund::einrichten(cc);
+            if let Some(l) = instanz {
+                hintergrund::instanz_lauschen(l);
+            }
+            Ok(Box::new(oberflaeche::App::neu(cc, bild, &seite)))
+        }),
     );
 }
