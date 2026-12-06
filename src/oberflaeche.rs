@@ -656,10 +656,48 @@ impl App {
                     );
                 }
                 if let Some(x) = &offen {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(format!("Trete {} bei …", x.zentrale));
-                    });
+                    if self.einst.einladung_pruefen {
+                        ui.label(RichText::new("Einladung gefunden").strong());
+                        ui.label(format!("{} · {}", x.zentrale, x.adressen.join(", ")));
+                        let fp: Vec<String> = x
+                            .fingerabdruck
+                            .as_bytes()
+                            .chunks(4)
+                            .take(8)
+                            .map(|c| String::from_utf8_lossy(c).into_owned())
+                            .collect();
+                        ui.label(
+                            RichText::new(format!("Fingerabdruck {}", fp.join(" ")))
+                                .monospace()
+                                .size(12.0),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Nur verbinden, wenn das deine Zentrale ist (der Fingerabdruck steht \
+                                 dort unter Rechner). Die Zentrale steuert danach die Freigabe dieser \
+                                 Grafikkarte.",
+                            )
+                            .color(f.muted)
+                            .size(12.0),
+                        );
+                        ui.horizontal(|ui| {
+                            let k =
+                                egui::Button::new(RichText::new("Verbinden").color(Color32::WHITE))
+                                    .fill(f.akzent);
+                            if ui.add(k).clicked() {
+                                let z = self.zustand.clone();
+                                crate::beitritt::bestaetigen(true, move |t| dienst::log(&z, t));
+                            }
+                            if ui.button("Verwerfen").clicked() {
+                                crate::beitritt::bestaetigen(false, |_| {});
+                            }
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(format!("Trete {} bei …", x.zentrale));
+                        });
+                    }
                 }
                 if let Some((t, gut)) = &beitritt {
                     ui.label(RichText::new(t).color(if *gut { f.gut } else { f.muted }));
@@ -861,14 +899,12 @@ impl eframe::App for App {
         for p in gezogen {
             match crate::beitritt::aus_datei(&p) {
                 Some(x) => {
-                    let neu = crate::beitritt::aufnehmen(x);
+                    // Erst nach Rückfrage (siehe Seite Server) beitreten.
+                    let neu = crate::beitritt::aufnehmen(x, true);
                     self.seite = Seite::Server;
-                    if neu {
-                        let z = self.zustand.clone();
-                        std::thread::spawn(move || {
-                            crate::beitritt::hintergrund(&|t| dienst::log(&z, t))
-                        });
-                    } else {
+                    verwaltung::EINSTELLUNGEN_STAND
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if !neu {
                         self.meldung = Some(("Diese Einladung ist schon erledigt".into(), false));
                     }
                 }

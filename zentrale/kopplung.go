@@ -366,7 +366,7 @@ func (z *Zentrale) mdnsAntworten(port int) {
 			if !gefragt {
 				continue
 			}
-			if antwort, err := mdnsAntwort(port, z.identitaet.kurz()); err == nil {
+			if antwort, err := mdnsAntwort(port, z.identitaet.Fingerabdruck()); err == nil {
 				_, _ = c.WriteToUDP(antwort, gruppe)
 			}
 		}

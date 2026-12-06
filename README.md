@@ -117,7 +117,8 @@ erscheint dort unter **Rechner**.
   gleich als Agent; `lendr --hochfahren an` richtet einen systemd-Benutzerdienst ein.
 - **macOS:** Zip mit Lendr.app und `Lendr-Einladung.lendr` daneben (die App bleibt
   unverändert signiert). Lendr sucht die Datei neben der App und im Download-Ordner, man kann
-  sie auch ins Fenster ziehen.
+  sie auch ins Fenster ziehen. Weil dort jeder Dateien ablegen kann, zeigt Lendr solche
+  Einladungen mit Name und Fingerabdruck an und tritt erst nach „Verbinden“ bei.
 - Findet Lendr die Zentrale unter den Adressen der Einladung nicht mehr, sucht es sie per
   mDNS über ihren Fingerabdruck.
 

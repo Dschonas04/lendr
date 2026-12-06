@@ -1,5 +1,16 @@
 # Änderungen
 
+## 1.5.1
+
+- Sicherheit: Nur eine Einladung in der eigenen Programmdatei (oder vom Installer übergeben)
+  gilt sofort. Gefundene Dateien (macOS neben der App oder im Download-Ordner, ins Fenster
+  gezogen) zeigt Lendr erst mit Name und Fingerabdruck der Zentrale an, beigetreten wird nach
+  „Verbinden“. Sonst könnte eine Webseite eine fremde Einladung in den Download-Ordner legen.
+- Beitritt: Die Adresse, mit der Lendr verbunden ist, steckt im Nachweis und in der signierten
+  Mitschrift; die Zentrale prüft, dass sie ihr gehört. Weiterreichen über einen anderen
+  Rechner fällt so auf. mDNS meldet den vollen Fingerabdruck.
+- Herunterladen geht wie Ändern nur, wenn die Zentrale eine Anmeldung hat.
+
 ## 1.5.0
 
 - **Agenten aus der Zentrale:** Unter Rechner → Agenten herunterladen gibt es Lendr für

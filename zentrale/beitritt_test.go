@@ -12,19 +12,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
 
 // Vektor für beitritt.rs in Lendr: dieselben Eingaben müssen denselben Schlüssel ergeben.
 func TestBeitrittAbleitenVektor(t *testing.T) {
-	b := beitrittWunsch{Einladung: "abc", Rechner: "PC", Port: 50053, Version: "1.5.0", X25519: "aa", MLKEM: "bb"}
+	b := beitrittWunsch{Einladung: "abc", Rechner: "PC", Port: 50053, Version: "1.5.0", X25519: "aa", MLKEM: "bb", Ziel: "10.0.2.16:50054"}
 	g := bytes.Repeat([]byte{1}, 32)
 	m, s := beitrittAbleiten(g, bytes.Repeat([]byte{2}, 32), bytes.Repeat([]byte{3}, 32), b, "cc", "dd")
-	if hex.EncodeToString(m) != "ef903ce36802196446d7c19b78632c0d99cf622c137d1d11eda1546682bfc6b3" ||
-		s != "e36f4ce0e776f9f75221950b01b46924501328384970672e5ac67ac9cc33510d" ||
-		hex.EncodeToString(hmacSumme(g, b.nachweisText())) != "5428e9f4673517f93e5fe248349947f650f14090064dc10aada357e5983b5bf1" {
-		t.Fatalf("Vektor geändert: %x %s", m, s)
+	if hex.EncodeToString(m) != "2fb1c3d227c95eef158507727f95bd6a3076ea7898a2f9b370525c6c7d44160f" ||
+		s != "1da14613f257f93f73971813d1d2fdfc2a04a8078dde94306c68bb88acaf3f08" ||
+		hex.EncodeToString(hmacSumme(g, b.nachweisText())) != "1fcf7dd59a633043e68fc6e96c50b19a7b6320d744f365af0abdb40e6992df70" {
+		t.Fatalf("Vektor geändert: %x %s %x", m, s, hmacSumme(g, b.nachweisText()))
 	}
 }
 
@@ -72,7 +73,8 @@ func TestBeitreten(t *testing.T) {
 		x, _ := ecdh.X25519().GenerateKey(rand.Reader)
 		dk, _ := mlkem.GenerateKey768()
 		b := beitrittWunsch{Einladung: "ein1", Rechner: "TestPC", Port: 50053, Version: "1.5.0",
-			X25519: hex.EncodeToString(x.PublicKey().Bytes()), MLKEM: hex.EncodeToString(dk.EncapsulationKey().Bytes())}
+			X25519: hex.EncodeToString(x.PublicKey().Bytes()), MLKEM: hex.EncodeToString(dk.EncapsulationKey().Bytes()),
+			Ziel: strings.TrimPrefix(srv.URL, "http://")}
 		k := geheim
 		if nachweisFalsch {
 			k = bytes.Repeat([]byte{8}, 32)
@@ -125,5 +127,11 @@ func TestBeitreten(t *testing.T) {
 	_ = daten.aendern(func(d *datenInhalt) error { d.Einladungen[0].Adresse = "10.9.9.9"; return nil })
 	if c, _, _, _, _ := versuch(false); c != http.StatusGone {
 		t.Fatalf("zweiter Rechner: %d", c)
+	}
+}
+
+func TestEigeneZiel(t *testing.T) {
+	if !eigeneZiel("127.0.0.1:50054") || eigeneZiel("203.0.113.9:50054") || eigeneZiel("kaputt") {
+		t.Fatal("eigeneZiel")
 	}
 }

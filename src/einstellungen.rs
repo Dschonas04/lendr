@@ -69,6 +69,8 @@ pub struct Einstellungen {
     pub schluessel: String,
     /// Offene Einladung einer Zentrale (aus dem Download), bis der Beitritt klappt.
     pub einladung: Option<crate::beitritt::Einladung>,
+    /// Die offene Einladung erst nach Bestätigung im Fenster benutzen.
+    pub einladung_pruefen: bool,
     /// Schon benutzte Einladungen, damit eine angehängte nicht immer wieder greift.
     pub erledigt: Vec<String>,
     /// Die Zentrale, der dieser Rechner per Einladung beigetreten ist.
@@ -90,6 +92,7 @@ impl Default for Einstellungen {
             fernverwaltung: false,
             schluessel: String::new(),
             einladung: None,
+            einladung_pruefen: false,
             erledigt: Vec::new(),
             zentrale: None,
         }

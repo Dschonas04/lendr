@@ -189,7 +189,14 @@ func (z *Zentrale) wege() http.Handler {
 	}))
 	m.HandleFunc("POST /api/verbund/automatisch", z.aenderung(z.automatikSetzen))
 	m.HandleFunc("POST /api/anfragen/{id}", z.aenderung(z.anfrageBeantworten))
-	m.HandleFunc("GET /herunterladen/{system}", z.herunterladen)
+	m.HandleFunc("GET /herunterladen/{system}", func(w http.ResponseWriter, r *http.Request) {
+		// Wie bei Änderungen: ohne Anmeldung keine Einladungen.
+		if !z.sso.Geschuetzt() && !z.sso.notaus {
+			fehler(w, http.StatusForbidden, "Bitte zuerst ein Konto anlegen oder SSO einrichten")
+			return
+		}
+		z.herunterladen(w, r)
+	})
 	m.HandleFunc("DELETE /api/einladungen/{id}", z.aenderung(z.einladungWiderrufen))
 	m.HandleFunc("POST /api/laden", z.aenderung(z.ladenStarten))
 	m.HandleFunc("DELETE /api/laden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {

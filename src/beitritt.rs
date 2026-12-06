@@ -89,10 +89,13 @@ pub fn aus_datei(pfad: &Path) -> Option<Einladung> {
 
 /// Einladung in der eigenen Programmdatei oder (macOS) neben Lendr.app bzw. im
 /// Download-Ordner.
-fn suchen(e: &Einstellungen) -> Option<Einladung> {
+/// Gibt zurück, ob die Einladung vertrauenswürdig ist: nur eine in der eigenen
+/// Programmdatei. Dateien daneben oder im Download-Ordner kann jede Webseite ablegen, die muss
+/// der Benutzer in Lendr bestätigen.
+fn suchen(e: &Einstellungen) -> Option<(Einladung, bool)> {
     let exe = std::env::current_exe().ok()?;
     if let Some(x) = aus_datei(&exe) {
-        return Some(x);
+        return Some((x, true));
     }
     if cfg!(target_os = "macos") && e.zentrale.is_none() {
         let mut orte: Vec<PathBuf> = Vec::new();
@@ -110,13 +113,14 @@ fn suchen(e: &Einstellungen) -> Option<Einladung> {
                 }
             }
         }
-        return orte.iter().find_map(|p| aus_datei(p));
+        return orte.iter().find_map(|p| aus_datei(p)).map(|x| (x, false));
     }
     None
 }
 
-/// Merkt sich eine neue Einladung als offen, wenn sie nicht schon erledigt ist.
-pub fn aufnehmen(x: Einladung) -> bool {
+/// Merkt sich eine neue Einladung als offen, wenn sie nicht schon erledigt ist. `pruefen`:
+/// erst nach Bestätigung in Lendr beitreten (Einladung nicht aus der eigenen Datei).
+pub fn aufnehmen(x: Einladung, pruefen: bool) -> bool {
     let mut e = Einstellungen::laden();
     if e.erledigt.contains(&x.einladung)
         || e.einladung
@@ -126,16 +130,35 @@ pub fn aufnehmen(x: Einladung) -> bool {
         return false;
     }
     e.einladung = Some(x);
+    e.einladung_pruefen = pruefen;
     e.speichern().is_ok()
+}
+
+/// Antwort auf die Rückfrage in Lendr.
+pub fn bestaetigen(ja: bool, log: impl Fn(String) + Send + 'static) {
+    let mut e = Einstellungen::laden();
+    let Some(x) = e.einladung.clone() else {
+        return;
+    };
+    if ja {
+        e.einladung_pruefen = false;
+        let _ = e.speichern();
+        std::thread::spawn(move || hintergrund(&log));
+    } else {
+        abhaken(&x, None);
+        melden("Einladung verworfen".into(), false);
+    }
+    crate::verwaltung::EINSTELLUNGEN_STAND.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Beim Start: Einladung suchen und, falls eine offen ist, im Hintergrund beitreten.
 pub fn beim_start(log: impl Fn(String) + Send + 'static) {
     let e = Einstellungen::laden();
-    if let Some(x) = suchen(&e) {
-        aufnehmen(x);
+    if let Some((x, vertraut)) = suchen(&e) {
+        aufnehmen(x, !vertraut);
     }
-    if Einstellungen::laden().einladung.is_some() {
+    let e = Einstellungen::laden();
+    if e.einladung.is_some() && !e.einladung_pruefen {
         std::thread::spawn(move || hintergrund(&log));
     }
 }
@@ -144,9 +167,13 @@ pub fn beim_start(log: impl Fn(String) + Send + 'static) {
 /// Einladung abläuft.
 pub fn hintergrund(log: &dyn Fn(String)) {
     loop {
-        let Some(x) = Einstellungen::laden().einladung else {
+        let e = Einstellungen::laden();
+        let Some(x) = e.einladung else {
             return;
         };
+        if e.einladung_pruefen {
+            return;
+        }
         match beitreten(&x) {
             Ok(info) => {
                 log(format!("Beigetreten: {} ({})", info.name, info.adresse));
@@ -209,6 +236,7 @@ impl std::fmt::Display for Fehler {
 fn abhaken(x: &Einladung, info: Option<(&ZentraleInfo, String, std::net::IpAddr)>) {
     let mut e = Einstellungen::laden();
     e.einladung = None;
+    e.einladung_pruefen = false;
     if !e.erledigt.contains(&x.einladung) {
         e.erledigt.push(x.einladung.clone());
         let n = e.erledigt.len();
@@ -262,6 +290,7 @@ pub fn ableiten(
     version: &str,
     x25519: &str,
     mlkem: &str,
+    ziel: &str,
     z_x: &str,
     ct: &str,
 ) -> (Vec<u8>, String) {
@@ -274,6 +303,7 @@ pub fn ableiten(
         version,
         x25519,
         mlkem,
+        ziel,
         z_x,
         ct,
     ]));
@@ -311,7 +341,7 @@ fn kandidaten(x: &Einladung) -> Vec<SocketAddr> {
         std::thread::sleep(Duration::from_secs(3));
         for f in s.funde.lock().unwrap().iter() {
             let a = SocketAddr::new(f.adresse, f.port);
-            if f.fingerabdruck.as_deref() == Some(&x.fingerabdruck[..16]) && !l.contains(&a) {
+            if f.fingerabdruck.as_deref() == Some(x.fingerabdruck.as_str()) && !l.contains(&a) {
                 l.push(a);
             }
         }
@@ -348,22 +378,26 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
     let dk = DecapsulationKey::<MlKem768>::from_seed(saat.into());
     let ek = hex::encode(dk.encapsulation_key().to_bytes());
     let port_s = port.to_string();
-    let nachweis = hex::encode(hmac(
-        &geheim,
-        &felder(&[
-            "lendr-beitritt-a",
-            &x.einladung,
-            &rechner,
-            &port_s,
-            version,
-            &x_pub,
-            &ek,
-        ]),
-    ));
-    let koerper = serde_json::json!({
-        "einladung": x.einladung, "rechner": rechner, "port": port, "version": version,
-        "x25519": x_pub, "mlkem": ek, "nachweis": nachweis,
-    });
+    // Nachweis je Ziel: die Adresse steckt darin, die Zentrale prüft, dass sie ihre ist.
+    let koerper_fuer = |ziel: &str| {
+        let nachweis = hex::encode(hmac(
+            &geheim,
+            &felder(&[
+                "lendr-beitritt-a",
+                &x.einladung,
+                &rechner,
+                &port_s,
+                version,
+                &x_pub,
+                &ek,
+                ziel,
+            ]),
+        ));
+        serde_json::json!({
+            "einladung": x.einladung, "rechner": rechner, "port": port, "version": version,
+            "x25519": x_pub, "mlkem": ek, "ziel": ziel, "nachweis": nachweis,
+        })
+    };
 
     let agent = ureq::AgentBuilder::new()
         .user_agent(concat!("Lendr/", env!("CARGO_PKG_VERSION")))
@@ -374,7 +408,7 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
     for ziel in kandidaten(x) {
         let a: Antwort = match agent
             .post(&format!("http://{ziel}/api/beitreten"))
-            .send_json(koerper.clone())
+            .send_json(koerper_fuer(&ziel.to_string()))
         {
             Ok(r) => r
                 .into_json()
@@ -396,7 +430,19 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
             }
         };
         let info = pruefen(
-            x, &a, &geheim, &x_geheim, &dk, &rechner, port, version, &x_pub, &ek,
+            x,
+            &a,
+            &geheim,
+            &x_geheim,
+            &dk,
+            &[
+                &rechner,
+                &port.to_string(),
+                version,
+                &x_pub,
+                &ek,
+                &ziel.to_string(),
+            ],
         )
         .map_err(Fehler::Endgueltig)?;
         let (info, schluessel) = (
@@ -422,12 +468,11 @@ fn pruefen(
     geheim: &[u8],
     x_geheim: &x25519_dalek::StaticSecret,
     dk: &DecapsulationKey<MlKem768>,
-    rechner: &str,
-    port: u16,
-    version: &str,
-    x_pub: &str,
-    ek: &str,
+    // rechner, port, version, x25519, mlkem, ziel: genau wie gesendet
+    gesendet: &[&str; 6],
 ) -> Result<String, String> {
+    let [rechner, port, version, x_pub, ek, ziel] = *gesendet;
+    let port: u16 = port.parse().map_err(|_| "Port")?;
     let pub_roh = hex::decode(&a.identitaet).map_err(|_| "Identität unlesbar")?;
     if hex::encode(Sha256::digest(&pub_roh)) != x.fingerabdruck {
         return Err(
@@ -455,6 +500,7 @@ fn pruefen(
         version,
         x_pub,
         ek,
+        ziel,
         &a.x25519,
         &a.mlkem_ct,
     );
@@ -483,15 +529,26 @@ mod tests {
     fn ableiten_wie_zentrale() {
         let g = [1u8; 32];
         let (m, s) = ableiten(
-            &g, &[2u8; 32], &[3u8; 32], "abc", "PC", 50053, "1.5.0", "aa", "bb", "cc", "dd",
+            &g,
+            &[2u8; 32],
+            &[3u8; 32],
+            "abc",
+            "PC",
+            50053,
+            "1.5.0",
+            "aa",
+            "bb",
+            "10.0.2.16:50054",
+            "cc",
+            "dd",
         );
         assert_eq!(
             hex::encode(m),
-            "ef903ce36802196446d7c19b78632c0d99cf622c137d1d11eda1546682bfc6b3"
+            "2fb1c3d227c95eef158507727f95bd6a3076ea7898a2f9b370525c6c7d44160f"
         );
         assert_eq!(
             s,
-            "e36f4ce0e776f9f75221950b01b46924501328384970672e5ac67ac9cc33510d"
+            "1da14613f257f93f73971813d1d2fdfc2a04a8078dde94306c68bb88acaf3f08"
         );
         let n = hmac(
             &g,
@@ -503,11 +560,12 @@ mod tests {
                 "1.5.0",
                 "aa",
                 "bb",
+                "10.0.2.16:50054",
             ]),
         );
         assert_eq!(
             hex::encode(n),
-            "5428e9f4673517f93e5fe248349947f650f14090064dc10aada357e5983b5bf1"
+            "1fcf7dd59a633043e68fc6e96c50b19a7b6320d744f365af0abdb40e6992df70"
         );
     }
 

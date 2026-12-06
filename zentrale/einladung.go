@@ -403,7 +403,10 @@ type beitrittWunsch struct {
 	Version   string `json:"version"`
 	X25519    string `json:"x25519"`
 	MLKEM     string `json:"mlkem"`
-	Nachweis  string `json:"nachweis"`
+	// Adresse, mit der Lendr verbunden ist: steckt im Nachweis und in der Mitschrift, damit
+	// niemand die Anfrage über eine andere Adresse weiterreicht.
+	Ziel     string `json:"ziel"`
+	Nachweis string `json:"nachweis"`
 }
 
 // Felder mit \0 getrennt, damit sich nichts verschieben lässt.
@@ -418,12 +421,12 @@ func hmacSumme(schluessel, nachricht []byte) []byte {
 }
 
 func (b beitrittWunsch) nachweisText() []byte {
-	return felder("lendr-beitritt-a", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM)
+	return felder("lendr-beitritt-a", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM, b.Ziel)
 }
 
 // beitrittAbleiten: Mitschrift und Schlüssel, genau wie in Lendr (beitritt.rs).
 func beitrittAbleiten(geheim, ssX, ssK []byte, b beitrittWunsch, zX, ct string) (mitschrift []byte, schluessel string) {
-	t := sha256.Sum256(felder("lendr-beitritt-t", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM, zX, ct))
+	t := sha256.Sum256(felder("lendr-beitritt-t", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM, b.Ziel, zX, ct))
 	h := sha256.New()
 	h.Write([]byte("lendr-schluessel-beitritt\x00"))
 	h.Write(geheim)
@@ -434,6 +437,16 @@ func beitrittAbleiten(geheim, ssX, ssK []byte, b beitrittWunsch, zX, ct string) 
 }
 
 var errSchonBenutzt = errors.New("schon benutzt")
+
+// eigeneZiel: gehört die Adresse, mit der Lendr verbunden ist, zu dieser Zentrale?
+func eigeneZiel(ziel string) bool {
+	h, _, err := net.SplitHostPort(ziel)
+	ip := net.ParseIP(h)
+	if err != nil || ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || slices.ContainsFunc(eigeneAdressen(), ip.Equal)
+}
 
 type beitrittsBremse struct {
 	mu sync.Mutex
@@ -473,6 +486,10 @@ func (z *Zentrale) beitreten(w http.ResponseWriter, r *http.Request) {
 	nachweis, e3 := hex.DecodeString(b.Nachweis)
 	if e1 != nil || e2 != nil || e3 != nil || !rechnerMuster.MatchString(b.Rechner) || b.Port < 1024 || b.Port > 65535 || len(b.Version) > 20 {
 		fehler(w, http.StatusBadRequest, "Anfrage ungültig")
+		return
+	}
+	if !eigeneZiel(b.Ziel) {
+		fehler(w, http.StatusBadRequest, "Lendr ist mit "+b.Ziel+" verbunden, das ist keine Adresse dieser Zentrale (ZENTRALE_IP setzen)")
 		return
 	}
 	d := z.daten.lesen()

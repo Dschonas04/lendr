@@ -229,7 +229,8 @@ fn main() {
             eprintln!("Keine Einladung in {}", pfad.display());
             std::process::exit(2);
         };
-        beitritt::aufnehmen(x.clone());
+        // Ausdrücklich übergeben (der Installer reicht seine eigene Datei weiter): vertraut.
+        beitritt::aufnehmen(x.clone(), false);
         match beitritt::beitreten(&x) {
             Ok(z) => println!("Beigetreten: {} ({})", z.name, z.adresse),
             // Bleibt offen und wird beim nächsten Start wieder versucht.
