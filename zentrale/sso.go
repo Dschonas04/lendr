@@ -278,6 +278,10 @@ func (s *SSO) Wer(r *http.Request) (SSONutzer, bool) {
 		}
 		return SSONutzer{}, false
 	}
+	// SSO aus (oder Notaus): Sitzungen vom Anbieter gelten nicht mehr.
+	if !s.An() {
+		return SSONutzer{}, false
+	}
 	// Wechselt der Anbieter, der Client oder die Freigabeliste, gelten alte
 	// Sitzungen nicht mehr.
 	k := s.konfig()

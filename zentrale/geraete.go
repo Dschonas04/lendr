@@ -110,7 +110,8 @@ func anfrage(g Geraet, methode, pfad string, inhalt any) (*LendrZustand, error) 
 	case http.StatusUnauthorized:
 		return nil, errors.New("Schlüssel passt nicht (oder Uhrzeit weicht über eine Minute ab)")
 	default:
-		return nil, fmt.Errorf("Lendr antwortet %d: %s", a.StatusCode, strings.TrimSpace(string(text)))
+		// Den Inhalt nicht zurückgeben: die Adresse kommt aus einer Eingabe.
+		return nil, fmt.Errorf("unerwartete Antwort %d", a.StatusCode)
 	}
 	var z LendrZustand
 	if err := json.Unmarshal(text, &z); err != nil {

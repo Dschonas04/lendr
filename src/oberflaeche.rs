@@ -533,6 +533,14 @@ impl App {
             return;
         }
         self.entwurf.build = self.entwurf.build.trim().to_string();
+        if !crate::einstellungen::build_gueltig(&self.entwurf.build) {
+            self.meldung = Some(("Build: leer lassen oder etwa b13019".into(), false));
+            return;
+        }
+        if !crate::einstellungen::geraete_gueltig(&self.entwurf.geraete) {
+            self.meldung = Some(("Geräte: etwa CUDA0 oder CUDA0,CUDA1".into(), false));
+            return;
+        }
         match self.entwurf.speichern() {
             Ok(()) => {
                 let verwaltung_neu = self.entwurf.fernverwaltung != self.einst.fernverwaltung

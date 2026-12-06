@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,14 +23,14 @@ import (
 
 // Laden ist der Stand des laufenden oder letzten Downloads.
 type Laden struct {
-	Datei   string `json:"datei"`
-	Gesamt  int64  `json:"gesamt"`
-	Fertig  int64  `json:"fertig"`
-	Laeuft  bool   `json:"laeuft"`
-	Fehler  string `json:"fehler,omitempty"`
-	Tempo   int64  `json:"tempo"` // Bytes je Sekunde
-	Teile   int    `json:"teile"`
-	Teil    int    `json:"teil"`
+	Datei   string    `json:"datei"`
+	Gesamt  int64     `json:"gesamt"`
+	Fertig  int64     `json:"fertig"`
+	Laeuft  bool      `json:"laeuft"`
+	Fehler  string    `json:"fehler,omitempty"`
+	Tempo   int64     `json:"tempo"` // Bytes je Sekunde
+	Teile   int       `json:"teile"`
+	Teil    int       `json:"teil"`
 	Beginn  time.Time `json:"-"`
 	abbruch chan struct{}
 }
@@ -83,8 +84,10 @@ func (l *Lader) starten(adresse string) error {
 		return err
 	}
 	namen := teile(name)
-	if _, err := os.Stat(filepath.Join(l.ordner, namen[0])); err == nil {
-		return fmt.Errorf("%s liegt schon im Modellordner", namen[0])
+	for _, n := range namen {
+		if _, err := os.Stat(filepath.Join(l.ordner, n)); err == nil {
+			return fmt.Errorf("%s liegt schon im Modellordner", n)
+		}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -148,7 +151,10 @@ func (l *Lader) herunterladen(adresse, ziel string, abbruch chan struct{}) error
 		return err
 	}
 	req.Header.Set("User-Agent", "Lendr-Zentrale")
-	a, err := (&http.Client{Timeout: 0}).Do(req)
+	if err := weiterleitungPruefen(req, nil); err != nil {
+		return err
+	}
+	a, err := (&http.Client{CheckRedirect: weiterleitungPruefen}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -217,6 +223,27 @@ func (l *Lader) herunterladen(adresse, ziel string, abbruch chan struct{}) error
 	l.stand.Fertig = fertig
 	l.mu.Unlock()
 	return os.Rename(teil, ziel)
+}
+
+// weiterleitungPruefen: Hugging Face leitet auf sein CDN weiter. Erlaubt sind nur https
+// und Namen, die nicht auf interne Adressen zeigen.
+func weiterleitungPruefen(req *http.Request, vorher []*http.Request) error {
+	if len(vorher) >= 10 {
+		return errors.New("zu viele Weiterleitungen")
+	}
+	if req.URL.Scheme != "https" {
+		return errors.New("Weiterleitung ohne https")
+	}
+	ips, err := net.LookupIP(req.URL.Hostname())
+	if err != nil {
+		return err
+	}
+	for _, ip := range ips {
+		if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+			return errors.New("Weiterleitung ins lokale Netz")
+		}
+	}
+	return nil
 }
 
 func freierPlatz(ordner string) uint64 {

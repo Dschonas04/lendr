@@ -120,11 +120,33 @@ impl Einstellungen {
     }
 
     pub fn speichern(&self) -> std::io::Result<()> {
+        use std::io::Write;
         std::fs::create_dir_all(konfig_ordner())?;
         let tmp = datei().with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        // Enthält den Schlüssel der Fernverwaltung: nur für den Benutzer lesbar.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        o.open(&tmp)?.write_all(&serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(tmp, datei())
     }
+}
+
+/// Build-Nummer wie `b13019`, leer heißt neueste. Mehr nicht, sie landet in einer Adresse.
+pub fn build_gueltig(b: &str) -> bool {
+    b.is_empty()
+        || (b.len() <= 8
+            && b.starts_with('b')
+            && b[1..].bytes().all(|c| c.is_ascii_digit())
+            && b.len() > 1)
+}
+
+/// Geräteliste wie `CUDA0,CUDA1`.
+pub fn geraete_gueltig(g: &str) -> bool {
+    g.len() <= 200
+        && g.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b',' || c == b' ' || c == b'_')
 }
 
 /// 32 zufällige Bytes als Hex.
@@ -137,6 +159,17 @@ pub fn neuer_schluessel() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_pruefen() {
+        assert!(build_gueltig(""));
+        assert!(build_gueltig("b13019"));
+        assert!(!build_gueltig("b"));
+        assert!(!build_gueltig("../x"));
+        assert!(!build_gueltig("b1/../../x"));
+        assert!(geraete_gueltig("CUDA0, CUDA1"));
+        assert!(!geraete_gueltig("CUDA0 -x"));
+    }
 
     #[test]
     fn fehlende_felder_bekommen_vorgaben() {

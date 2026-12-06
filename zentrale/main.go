@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,11 @@ var webDateien embed.FS
 
 var version = "dev"
 
+var (
+	buildMuster   = regexp.MustCompile(`^(b[0-9]{1,7})?$`)
+	geraeteMuster = regexp.MustCompile(`^[A-Za-z0-9_, ]{0,200}$`)
+)
+
 type Konfig struct {
 	Adresse      string
 	Daten        string
@@ -34,6 +40,8 @@ type Konfig struct {
 	Dienst       string
 	RPCKopf      string
 	Build        string
+	// Erlaubte Hostnamen im Host-Kopf, dazu immer jede IP-Adresse (gegen DNS-Rebinding).
+	Hosts []string
 }
 
 func umgebung(name, vorgabe string) string {
@@ -82,6 +90,7 @@ func main() {
 		Dienst:       umgebung("LLAMA_DIENST", "llama-server"),
 		RPCKopf:      umgebung("LLAMA_RPC_KOPF", ""),
 		Build:        umgebung("LLAMA_BUILD", ""),
+		Hosts:        strings.Split(umgebung("ZENTRALE_HOSTS", ""), ","),
 	}
 	daten, err := datenLaden(cfg.Daten)
 	if err != nil {
@@ -137,7 +146,26 @@ func (z *Zentrale) wege() http.Handler {
 		z.lader.abbrechen()
 		return nil
 	}))
-	return sicherheit(z.sso.Schutz(m))
+	return z.hostPruefen(sicherheit(z.sso.Schutz(m)))
+}
+
+// hostPruefen lässt nur IP-Adressen und eingetragene Namen im Host-Kopf zu. Sonst könnte eine
+// fremde Webseite per DNS-Rebinding ihren Namen auf die Zentrale zeigen lassen.
+func (z *Zentrale) hostPruefen(n http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(strings.ToLower(host), "[]")
+		if net.ParseIP(host) != nil || host == "localhost" || slices.ContainsFunc(z.cfg.Hosts, func(x string) bool {
+			return strings.EqualFold(strings.TrimSpace(x), host)
+		}) {
+			n.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "Unbekannter Host", http.StatusMisdirectedRequest)
+	})
 }
 
 func sicherheit(n http.Handler) http.Handler {
@@ -169,6 +197,11 @@ func (z *Zentrale) aenderung(f func(w http.ResponseWriter, r *http.Request) erro
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Zentrale") != "1" {
 			fehler(w, http.StatusForbidden, "nur aus der Zentrale")
+			return
+		}
+		// Ohne Anmeldung (weder SSO noch Konto) ändert niemand etwas, außer per Notaus.
+		if !z.sso.Geschuetzt() && !z.sso.notaus {
+			fehler(w, http.StatusForbidden, "Bitte zuerst unter „Anmeldung und Konten“ ein Konto anlegen oder SSO einrichten")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -249,8 +282,15 @@ func (z *Zentrale) koppeln(w http.ResponseWriter, r *http.Request) error {
 	if e.Port == 0 {
 		e.Port = 50053
 	}
-	if net.ParseIP(e.Adresse) == nil {
+	if e.Port < 1024 || e.Port > 65535 {
+		return errors.New("Port ungültig")
+	}
+	ip := net.ParseIP(e.Adresse)
+	if ip == nil {
 		return errors.New("Adresse bitte als IP angeben (z. B. 10.0.0.7)")
+	}
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return errors.New("diese Adresse geht nicht")
 	}
 	if len(e.Schluessel) < 32 {
 		return errors.New("Schlüssel fehlt: in Lendr unter Einstellungen, Fernverwaltung, Kopieren")
@@ -322,6 +362,12 @@ func (z *Zentrale) geraetEinstellen(w http.ResponseWriter, r *http.Request) erro
 		if !erlaubt[k] {
 			return fmt.Errorf("unbekannte Einstellung %q", k)
 		}
+	}
+	if b, ok := e["build"].(string); ok && !buildMuster.MatchString(strings.TrimSpace(b)) {
+		return errors.New("Build: leer oder etwa b13019")
+	}
+	if g, ok := e["geraete"].(string); ok && !geraeteMuster.MatchString(g) {
+		return errors.New("Geräte: etwa CUDA0 oder CUDA0,CUDA1")
 	}
 	st, err := anfrage(g, http.MethodPost, "/api/einstellungen", e)
 	z.lagen.setzen(g.ID, st, err)

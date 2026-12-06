@@ -223,6 +223,9 @@ pub fn bereitstellen(
     v: Variante,
     f: &dyn Fortschritt,
 ) -> Result<Installation, String> {
+    if !crate::einstellungen::build_gueltig(build) {
+        return Err(format!("Build „{build}“ ungültig, erwartet etwa b13019"));
+    }
     f.meldung("Suche llama.cpp-Fassung auf GitHub".into());
     let (release, pakete) = match release_suchen(build, v) {
         Ok(x) => x,
@@ -248,6 +251,14 @@ pub fn bereitstellen(
     let gesamt: u64 = pakete.iter().map(|a| a.size).sum();
     let mut bisher = 0u64;
     for a in &pakete {
+        if !a
+            .browser_download_url
+            .starts_with("https://github.com/ggml-org/llama.cpp/releases/download/")
+            || a.name.contains(['/', '\\'])
+            || a.name.starts_with('.')
+        {
+            return Err(format!("Unerwartetes Paket {}", a.name));
+        }
         f.meldung(format!("Lade {} ({} MB)", a.name, a.size / 1_048_576));
         let datei = ziel.join(&a.name);
         laden(&a.browser_download_url, &datei, |n| {
