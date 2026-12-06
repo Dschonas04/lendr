@@ -86,7 +86,7 @@ fn ohne_fenster(agent: bool) {
     konsole_anhaengen();
     let platz = if agent {
         match hintergrund::agent_platz() {
-            Some(l) => Some(l),
+            Some(l) => l,
             // Es läuft ein Fenster: das gibt schon frei.
             None => return,
         }

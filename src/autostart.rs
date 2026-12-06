@@ -99,6 +99,12 @@ $ab.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System"
 $p = New-ScheduledTaskPrincipal -UserId '{benutzer}' -LogonType S4U -RunLevel Limited
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName '{AUFGABE}' -Description 'Lendr: Grafikkarte ohne Anmeldung freigeben' -Action $a -Trigger $start,$ab -Principal $p -Settings $s -Force | Out-Null
+# Der Benutzer darf die Aufgabe selbst starten (der Installer macht das nach einem Update).
+$sid = (New-Object System.Security.Principal.NTAccount('{benutzer}')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+$dienst = New-Object -ComObject Schedule.Service; $dienst.Connect()
+$aufgabe = $dienst.GetFolder('\').GetTask('{AUFGABE}')
+$sd = $aufgabe.GetSecurityDescriptor(4) -replace "\(A;;[A-Za-z0-9]+;;;$sid\)", ''
+$aufgabe.SetSecurityDescriptor($sd + "(A;;FRFX;;;$sid)", 0)
 Start-ScheduledTask -TaskName '{AUFGABE}'
 "#,
             exe = q(&exe.display().to_string()),

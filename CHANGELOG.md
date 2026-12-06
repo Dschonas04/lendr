@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.4.1
+
+- Windows: der eigene Benutzer darf die Agent-Aufgabe starten, damit der Installer den
+  Agenten nach einem Update wieder anwirft (bisher scheiterte das ohne Administratorrechte).
+  Bestehende Aufgabe einmal neu einrichten (Haken aus und an, oder `Lendr --hochfahren an`).
+- Der Agent macht nur einem Fenster Platz, das den Schlüssel aus den Einstellungen kennt
+  (HMAC über eine Zufallszahl). Vorher konnte jedes lokale Programm ihn beenden. Belegt ein
+  fremdes Programm den lokalen Port, läuft der Agent trotzdem.
+
 ## 1.4.0
 
 - Windows: „Schon beim Hochfahren starten, ohne Anmeldung (Agent)“. Eine Aufgabe der

@@ -13,6 +13,34 @@ const INSTANZ_PORT: u16 = 47853;
 const BITTE: &[u8] = b"lendr-zeigen\n";
 /// Antwort des Agenten ohne Fenster: er beendet sich und überlässt dem Fenster alles.
 const WEICHE: &[u8] = b"lendr-weiche\n";
+/// Vorher fragt der Agent nach einem Nachweis: HMAC mit dem Schlüssel aus den Einstellungen
+/// (nur der Benutzer kann sie lesen), damit nicht jedes lokale Programm ihn beenden kann.
+const FRAGE: &str = "lendr-weiche?";
+/// Prüft, ob am Instanz-Port wirklich ein Lendr lauscht.
+const DA: &[u8] = b"lendr-da?\n";
+const JA: &[u8] = b"lendr-ja\n";
+
+fn zeile(s: &mut TcpStream) -> Option<String> {
+    let mut l = Vec::new();
+    let mut b = [0u8; 1];
+    while l.len() < 200 {
+        match s.read(&mut b) {
+            Ok(1) if b[0] == b'\n' => return String::from_utf8(l).ok(),
+            Ok(1) => l.push(b[0]),
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn nachweis(nonce: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let e = crate::einstellungen::Einstellungen::laden();
+    let mut m = Hmac::<sha2::Sha256>::new_from_slice(e.schluessel.as_bytes()).expect("hmac");
+    m.update(b"lendr-weiche\0");
+    m.update(nonce.as_bytes());
+    hex::encode(m.finalize().into_bytes())
+}
 
 static KONTEXT: OnceLock<egui::Context> = OnceLock::new();
 #[cfg(windows)]
@@ -26,6 +54,9 @@ pub fn einzige_instanz() -> Option<TcpListener> {
     ) {
         let _ = s.write_all(BITTE);
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        // Ein Fenster antwortet nicht, ein Agent fragt nach dem Nachweis.
+        let nonce = zeile(&mut s).and_then(|z| z.strip_prefix(FRAGE).map(str::to_string))?;
+        let _ = s.write_all(format!("{}\n", nachweis(&nonce)).as_bytes());
         let mut p = [0u8; 16];
         let weicht = matches!(s.read(&mut p), Ok(n) if &p[..n] == WEICHE);
         if !weicht {
@@ -48,15 +79,25 @@ pub fn einzige_instanz() -> Option<TcpListener> {
 
 /// Für den Agenten ohne Fenster: den Instanz-Port belegen, solange noch ein Fenster läuft
 /// (etwa beim Abmelden) warten. `None`, wenn nach zwei Minuten immer noch eins läuft.
-pub fn agent_platz() -> Option<TcpListener> {
+/// Ist der Port von einem fremden Programm belegt, läuft der Agent trotzdem (ohne Übergabe).
+pub fn agent_platz() -> Option<Option<TcpListener>> {
     for _ in 0..60 {
-        let belegt = TcpStream::connect_timeout(
+        if let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT)) {
+            return Some(Some(l));
+        }
+        let lendr = TcpStream::connect_timeout(
             &(Ipv4Addr::LOCALHOST, INSTANZ_PORT).into(),
             Duration::from_millis(300),
         )
-        .is_ok();
-        if !belegt && let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT)) {
-            return Some(l);
+        .ok()
+        .is_some_and(|mut s| {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
+            let _ = s.write_all(DA);
+            let mut p = [0u8; 16];
+            matches!(s.read(&mut p), Ok(n) if &p[..n] == JA)
+        });
+        if !lendr {
+            return Some(None);
         }
         std::thread::sleep(Duration::from_secs(2));
     }
@@ -70,9 +111,29 @@ pub fn agent_weichen(l: TcpListener, beenden: impl Fn() + Send + 'static) {
             let mut s = s;
             let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
             let mut puffer = [0u8; 16];
-            if let Ok(n) = s.read(&mut puffer)
-                && &puffer[..n] == BITTE
-            {
+            let Ok(n) = s.read(&mut puffer) else { continue };
+            if &puffer[..n] == DA {
+                let _ = s.write_all(JA);
+                continue;
+            }
+            if &puffer[..n] != BITTE {
+                continue;
+            }
+            let mut z = [0u8; 16];
+            if getrandom::fill(&mut z).is_err() {
+                continue;
+            }
+            let nonce = hex::encode(z);
+            let _ = s.write_all(format!("{FRAGE}{nonce}\n").as_bytes());
+            let erwartet = nachweis(&nonce);
+            let stimmt = zeile(&mut s).is_some_and(|a| {
+                a.len() == erwartet.len()
+                    && a.bytes()
+                        .zip(erwartet.bytes())
+                        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+                        == 0
+            });
+            if stimmt {
                 let _ = s.write_all(WEICHE);
                 drop(s);
                 beenden();
@@ -88,10 +149,12 @@ pub fn instanz_lauschen(l: TcpListener) {
             let mut s = s;
             let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
             let mut puffer = [0u8; 16];
-            if let Ok(n) = s.read(&mut puffer)
-                && &puffer[..n] == BITTE
-            {
-                zeigen();
+            match s.read(&mut puffer) {
+                Ok(n) if &puffer[..n] == BITTE => zeigen(),
+                Ok(n) if &puffer[..n] == DA => {
+                    let _ = s.write_all(JA);
+                }
+                _ => {}
             }
         }
     });
