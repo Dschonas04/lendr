@@ -6,12 +6,17 @@ package main
 // Beide Seiten tauschen X25519-Schlüssel und leiten daraus den gemeinsamen Schlüssel für
 // die Fernverwaltung ab. Über die Leitung geht nur der öffentliche Teil. Gegen einen
 // Mann in der Mitte zeigen beide Seiten einen sechsstelligen Code, der aus demselben
-// Geheimnis stammt: erst wenn er in der Zentrale bestätigt ist, gilt die Kopplung.
+// Geheimnis stammt: erst wenn er auf beiden Seiten bestätigt ist, gilt die Kopplung.
+//
+// Damit niemand dazwischen seine Schlüssel so lange würfelt, bis beide Codes gleich sind,
+// sagt Lendr seinen öffentlichen Schlüssel zuerst nur als Hash zu, bekommt dann den der
+// Zentrale und legt seinen erst danach offen (wie der Zahlenvergleich bei Bluetooth).
 
 import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -44,9 +49,12 @@ type Anfrage struct {
 	Code    string    `json:"code"`
 	Version string    `json:"version"`
 	Bis     time.Time `json:"bis"`
-	Status  string    `json:"status"` // offen, bestaetigt, abgelehnt
+	Status  string    `json:"status"` // zugesagt, offen, bestaetigt, abgelehnt
 
 	schluessel string
+	zusage     []byte
+	eigen      *ecdh.PrivateKey
+	gruppe     string
 }
 
 type Anfragen struct {
@@ -92,10 +100,11 @@ func ableiten(geteilt, agent, kopf []byte) (schluessel, code string) {
 var rechnerMuster = regexp.MustCompile(`^[\p{L}\p{N} ._'-]{1,64}$`)
 
 type koppelWunsch struct {
-	Rechner     string `json:"rechner"`
-	Port        int    `json:"port"`
-	Oeffentlich string `json:"oeffentlich"`
-	Version     string `json:"version"`
+	Rechner string `json:"rechner"`
+	Port    int    `json:"port"`
+	// sha256 des öffentlichen Schlüssels von Lendr, offengelegt erst im zweiten Schritt.
+	Zusage  string `json:"zusage"`
+	Version string `json:"version"`
 }
 
 // agentenWege: ohne Anmeldung erreichbar, kann aber nur Anfragen stellen und deren
@@ -103,6 +112,7 @@ type koppelWunsch struct {
 func (z *Zentrale) agentenWege() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /api/koppeln", z.koppelAnfrage)
+	m.HandleFunc("POST /api/koppeln/{id}/offenlegen", z.koppelOffenlegen)
 	m.HandleFunc("GET /api/koppeln/{id}", z.koppelStand)
 	m.HandleFunc("GET /api/kopf", func(w http.ResponseWriter, r *http.Request) {
 		json200(w, map[string]string{"lendr_zentrale": version, "name": kopfName()})
@@ -116,6 +126,15 @@ func kopfName() string {
 		h = "Server"
 	}
 	return "Lendr-Zentrale " + h
+}
+
+// absenderGruppe: IPv4 einzeln, IPv6 je /64 (sonst zählt jede Adresse eines Netzes extra).
+func absenderGruppe(adresse string) string {
+	ip := net.ParseIP(adresse)
+	if ip == nil || ip.To4() != nil {
+		return adresse
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func gegenstelle(r *http.Request) string {
@@ -137,14 +156,9 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k.Rechner = strings.TrimSpace(k.Rechner)
-	pub, err := hex.DecodeString(k.Oeffentlich)
-	if err != nil || len(pub) != 32 || !rechnerMuster.MatchString(k.Rechner) || k.Port < 1024 || k.Port > 65535 || len(k.Version) > 20 {
-		fehler(w, http.StatusBadRequest, "Anfrage ungültig")
-		return
-	}
-	agent, err := ecdh.X25519().NewPublicKey(pub)
-	if err != nil {
-		fehler(w, http.StatusBadRequest, "Schlüssel ungültig")
+	zusage, err := hex.DecodeString(k.Zusage)
+	if err != nil || len(zusage) != 32 || !rechnerMuster.MatchString(k.Rechner) || k.Port < 1024 || k.Port > 65535 || len(k.Version) > 20 {
+		fehler(w, http.StatusBadRequest, "Anfrage ungültig (Lendr ab 1.3.1 nötig)")
 		return
 	}
 	eigen, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -152,34 +166,81 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 		fehler(w, http.StatusInternalServerError, "Zufall fehlt")
 		return
 	}
-	geteilt, err := eigen.ECDH(agent)
-	if err != nil {
-		fehler(w, http.StatusBadRequest, "Schlüssel ungültig")
-		return
-	}
-	kopfPub := eigen.PublicKey().Bytes()
-	schluessel, code := ableiten(geteilt, pub, kopfPub)
 	von := gegenstelle(r)
+	gruppe := absenderGruppe(von)
 
 	z.anfragen.mu.Lock()
 	z.anfragen.aufraeumen()
-	jeAdresse := 0
+	jeGruppe := 0
 	for _, x := range z.anfragen.l {
-		if x.Adresse == von && x.Status == "offen" {
-			jeAdresse++
+		if x.gruppe == gruppe && (x.Status == "offen" || x.Status == "zugesagt") {
+			jeGruppe++
 		}
 	}
-	if jeAdresse >= 3 || len(z.anfragen.l) >= 50 {
+	if jeGruppe >= 3 || len(z.anfragen.l) >= 50 {
 		z.anfragen.mu.Unlock()
 		fehler(w, http.StatusTooManyRequests, "zu viele offene Anfragen, bitte warten")
 		return
 	}
-	a := &Anfrage{ID: neueID() + neueID(), Name: k.Rechner, Adresse: von, Port: k.Port, Code: code,
-		Version: k.Version, Bis: time.Now().Add(anfrageDauer), Status: "offen", schluessel: schluessel}
+	a := &Anfrage{ID: neueID() + neueID(), Name: k.Rechner, Adresse: von, Port: k.Port, Version: k.Version,
+		Bis: time.Now().Add(anfrageDauer), Status: "zugesagt", zusage: zusage, eigen: eigen, gruppe: gruppe}
 	z.anfragen.l = append(z.anfragen.l, a)
 	z.anfragen.mu.Unlock()
-	z.melden(fmt.Sprintf("Kopplungsanfrage von %s (%s), Code %s", a.Name, a.Adresse, a.Code))
-	json200(w, map[string]string{"id": a.ID, "oeffentlich": hex.EncodeToString(kopfPub), "kopf": kopfName()})
+	json200(w, map[string]string{"id": a.ID, "oeffentlich": hex.EncodeToString(eigen.PublicKey().Bytes()), "kopf": kopfName()})
+}
+
+// koppelOffenlegen: zweiter Schritt, Lendr zeigt seinen Schlüssel, der zur Zusage passen muss.
+func (z *Zentrale) koppelOffenlegen(w http.ResponseWriter, r *http.Request) {
+	var k struct {
+		Oeffentlich string `json:"oeffentlich"`
+	}
+	roh, err := io.ReadAll(io.LimitReader(r.Body, 1024))
+	if err != nil || json.Unmarshal(roh, &k) != nil {
+		fehler(w, http.StatusBadRequest, "Anfrage unlesbar")
+		return
+	}
+	pub, err := hex.DecodeString(k.Oeffentlich)
+	summe := sha256.Sum256(pub)
+	z.anfragen.mu.Lock()
+	var a *Anfrage
+	for _, x := range z.anfragen.l {
+		if x.ID == r.PathValue("id") && x.Adresse == gegenstelle(r) && x.Status == "zugesagt" {
+			a = x
+		}
+	}
+	if a == nil {
+		z.anfragen.mu.Unlock()
+		fehler(w, http.StatusNotFound, "Anfrage abgelaufen")
+		return
+	}
+	if err != nil || len(pub) != 32 || !hmacGleich(summe[:], a.zusage) {
+		a.Status = "abgelehnt"
+		z.anfragen.mu.Unlock()
+		fehler(w, http.StatusBadRequest, "Schlüssel passt nicht zur Zusage")
+		return
+	}
+	agent, err := ecdh.X25519().NewPublicKey(pub)
+	var geteilt []byte
+	if err == nil {
+		geteilt, err = a.eigen.ECDH(agent)
+	}
+	if err != nil {
+		a.Status = "abgelehnt"
+		z.anfragen.mu.Unlock()
+		fehler(w, http.StatusBadRequest, "Schlüssel ungültig")
+		return
+	}
+	a.schluessel, a.Code = ableiten(geteilt, pub, a.eigen.PublicKey().Bytes())
+	a.eigen = nil
+	a.Status = "offen"
+	name, adresse, code := a.Name, a.Adresse, a.Code
+	z.anfragen.mu.Unlock()
+	z.melden(fmt.Sprintf("Kopplungsanfrage von %s (%s), Code %s", name, adresse, code))
+	json200(w, map[string]string{"status": "offen"})
+}
+
+func hmacGleich(a, b []byte) bool {
+	return len(a) == len(b) && subtle.ConstantTimeCompare(a, b) == 1
 }
 
 func (z *Zentrale) koppelStand(w http.ResponseWriter, r *http.Request) {

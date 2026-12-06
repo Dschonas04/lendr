@@ -81,6 +81,7 @@ pub struct App {
     schluessel_zeigen: bool,
     suche: Option<kopplung::Suche>,
     kopplung: Arc<Mutex<Option<kopplung::Stand>>>,
+    kopplung_lokal: Arc<Mutex<Option<bool>>>,
     server_eingabe: String,
 }
 
@@ -140,6 +141,7 @@ impl App {
             schluessel_zeigen: false,
             suche: None,
             kopplung: Arc::default(),
+            kopplung_lokal: Arc::default(),
             server_eingabe: String::new(),
         };
         if app.bild.is_none() {
@@ -577,6 +579,8 @@ impl App {
 
     fn koppeln_starten(&mut self, ziel: std::net::SocketAddr) {
         let stand = self.kopplung.clone();
+        let lokal = self.kopplung_lokal.clone();
+        *lokal.lock().unwrap() = None;
         let zustand = self.zustand.clone();
         let ctx = hintergrund::kontext();
         std::thread::spawn(move || {
@@ -586,7 +590,8 @@ impl App {
                     c.request_repaint();
                 }
             };
-            match kopplung::koppeln(ziel, &melden) {
+            let frage = || *lokal.lock().unwrap();
+            match kopplung::koppeln(ziel, &melden, &frage) {
                 Ok((kopf, ip)) => dienst::log(&zustand, format!("Gekoppelt mit {kopf} ({ip})")),
                 Err(e) => {
                     dienst::log(&zustand, format!("Kopplung: {e}"));
@@ -614,6 +619,7 @@ impl App {
             stand,
             Some(kopplung::Stand::Verbinde(_)) | Some(kopplung::Stand::Code { .. })
         );
+        let lokal = self.kopplung_lokal.clone();
         if let Some(st) = &stand {
             Self::karte(ui, "Kopplung", |ui| match st {
                 kopplung::Stand::Verbinde(z) => {
@@ -623,17 +629,36 @@ impl App {
                     });
                 }
                 kopplung::Stand::Code { kopf, code } => {
-                    ui.label(format!("{kopf} wartet auf Bestätigung."));
+                    ui.label(format!("Kopplung mit {kopf}"));
                     ui.add_space(6.0);
                     ui.label(RichText::new(code).size(34.0).strong());
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(
-                            "In der Zentrale unter „Rechner“ prüfen, dass dort derselbe Code steht, \
-                             und bestätigen.",
+                            "Steht in der Zentrale unter „Rechner“ derselbe Code? Dann hier und dort \
+                             bestätigen. Weicht er ab, abbrechen: dann hat sich jemand dazwischen gehängt.",
                         )
                         .color(f.muted),
                     );
+                    ui.add_space(6.0);
+                    let bestaetigt = *lokal.lock().unwrap() == Some(true);
+                    ui.horizontal(|ui| {
+                        if bestaetigt {
+                            ui.spinner();
+                            ui.label("Bestätigt, warte auf die Zentrale …");
+                        } else {
+                            let k = egui::Button::new(
+                                RichText::new("Code stimmt").color(Color32::WHITE),
+                            )
+                            .fill(f.akzent);
+                            if ui.add(k).clicked() {
+                                *lokal.lock().unwrap() = Some(true);
+                            }
+                        }
+                        if ui.button("Abbrechen").clicked() {
+                            *lokal.lock().unwrap() = Some(false);
+                        }
+                    });
                 }
                 kopplung::Stand::Fertig { kopf, adresse } => {
                     ui.label(

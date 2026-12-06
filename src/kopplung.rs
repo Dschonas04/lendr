@@ -3,8 +3,11 @@
 //! Lendr findet Zentralen im LAN per mDNS (`_lendr-zentrale._tcp`) oder bekommt die Adresse
 //! von Hand. Beide Seiten tauschen X25519-Schlüssel, der gemeinsame Schlüssel für die
 //! Fernverwaltung geht nie über die Leitung. Beide zeigen einen sechsstelligen Code aus
-//! demselben Geheimnis: erst wenn er in der Zentrale bestätigt ist, übernimmt Lendr den
-//! Schlüssel, trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die Fernverwaltung an.
+//! demselben Geheimnis: erst wenn er in Lendr UND in der Zentrale bestätigt ist, übernimmt
+//! Lendr den Schlüssel, trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
+//! Fernverwaltung an. Lendr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
+//! offen, wenn die Zentrale ihren geschickt hat: so kann niemand dazwischen passende Codes
+//! erwürfeln.
 
 use crate::einstellungen::Einstellungen;
 use serde::Deserialize;
@@ -160,9 +163,14 @@ fn fehlertext(e: ureq::Error) -> String {
     }
 }
 
-/// Koppelt mit der Zentrale unter `ziel`. Meldet den Stand über `melden`, blockiert bis
-/// bestätigt, abgelehnt oder abgelaufen (10 Minuten).
-pub fn koppeln(ziel: SocketAddr, melden: &dyn Fn(Stand)) -> Result<(String, IpAddr), String> {
+/// Koppelt mit der Zentrale unter `ziel`. Meldet den Stand über `melden`. `lokal` sagt, ob
+/// der Benutzer den Code in Lendr bestätigt hat (`None` = noch nicht, `Some(false)` = Abbruch).
+/// Blockiert bis beide Seiten bestätigt haben, eine ablehnt oder 10 Minuten um sind.
+pub fn koppeln(
+    ziel: SocketAddr,
+    melden: &dyn Fn(Stand),
+    lokal: &dyn Fn() -> Option<bool>,
+) -> Result<(String, IpAddr), String> {
     melden(Stand::Verbinde(ziel.to_string()));
     let mut e = Einstellungen::laden();
     let mut zufall = [0u8; 32];
@@ -182,7 +190,7 @@ pub fn koppeln(ziel: SocketAddr, melden: &dyn Fn(Stand)) -> Result<(String, IpAd
         .send_json(serde_json::json!({
             "rechner": if rechner.is_empty() { "Lendr".to_string() } else { rechner },
             "port": e.verwaltungs_port(),
-            "oeffentlich": hex::encode(eigen.as_bytes()),
+            "zusage": hex::encode(Sha256::digest(eigen.as_bytes())),
             "version": env!("CARGO_PKG_VERSION"),
         }))
         .map_err(fehlertext)?
@@ -192,6 +200,11 @@ pub fn koppeln(ziel: SocketAddr, melden: &dyn Fn(Stand)) -> Result<(String, IpAd
         .ok()
         .and_then(|b| b.try_into().ok())
         .ok_or("Schlüssel der Zentrale ungültig")?;
+    // Erst jetzt, nachdem die Zentrale ihren Schlüssel festgelegt hat, den eigenen zeigen.
+    agent()
+        .post(&format!("{basis}/api/koppeln/{}/offenlegen", a.id))
+        .send_json(serde_json::json!({ "oeffentlich": hex::encode(eigen.as_bytes()) }))
+        .map_err(fehlertext)?;
     let geteilt = geheim.diffie_hellman(&x25519_dalek::PublicKey::from(kopf_pub));
     if !geteilt.was_contributory() {
         return Err("Schlüssel der Zentrale ungültig".into());
@@ -204,15 +217,12 @@ pub fn koppeln(ziel: SocketAddr, melden: &dyn Fn(Stand)) -> Result<(String, IpAd
     });
 
     let ende = Instant::now() + Duration::from_secs(600);
+    let mut zentrale_ok = false;
     while Instant::now() < ende {
-        std::thread::sleep(Duration::from_secs(2));
-        let st: AntwortStand = match agent().get(&format!("{basis}/api/koppeln/{}", a.id)).call() {
-            Ok(x) => x.into_json().map_err(|_| "Antwort unlesbar".to_string())?,
-            Err(ureq::Error::Transport(_)) => continue,
-            Err(f) => return Err(fehlertext(f)),
-        };
-        match st.status.as_str() {
-            "bestaetigt" => {
+        std::thread::sleep(Duration::from_millis(1500));
+        match lokal() {
+            Some(false) => return Err("Abgebrochen".into()),
+            Some(true) if zentrale_ok => {
                 let ip = ziel.ip();
                 // Neu laden: der Benutzer kann in der Zwischenzeit gespeichert haben.
                 e = Einstellungen::laden();
@@ -237,6 +247,18 @@ pub fn koppeln(ziel: SocketAddr, melden: &dyn Fn(Stand)) -> Result<(String, IpAd
                 });
                 return Ok((kopf, ip));
             }
+            _ => {}
+        }
+        if zentrale_ok {
+            continue;
+        }
+        let st: AntwortStand = match agent().get(&format!("{basis}/api/koppeln/{}", a.id)).call() {
+            Ok(x) => x.into_json().map_err(|_| "Antwort unlesbar".to_string())?,
+            Err(ureq::Error::Transport(_)) => continue,
+            Err(f) => return Err(fehlertext(f)),
+        };
+        match st.status.as_str() {
+            "bestaetigt" => zentrale_ok = true,
             "abgelehnt" => return Err("In der Zentrale abgelehnt".into()),
             _ => {}
         }

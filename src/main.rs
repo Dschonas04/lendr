@@ -146,14 +146,25 @@ fn main() {
         let melden = |s: kopplung::Stand| match s {
             kopplung::Stand::Verbinde(z) => println!("Verbinde mit {z} …"),
             kopplung::Stand::Code { kopf, code } => {
-                println!("{kopf}: Code {code}. Bitte in der Zentrale unter Rechner bestätigen.")
+                println!("{kopf}: Code {code}.");
+                println!(
+                    "Stimmt er mit der Zentrale (Rechner) überein? Dort bestätigen und hier j + Enter."
+                );
             }
             kopplung::Stand::Fertig { kopf, adresse } => {
                 println!("Gekoppelt mit {kopf} ({adresse}).")
             }
             kopplung::Stand::Fehler(e) => eprintln!("{e}"),
         };
-        if let Err(e) = kopplung::koppeln(ziel, &melden) {
+        let antwort: Arc<std::sync::Mutex<Option<bool>>> = Arc::default();
+        let a2 = antwort.clone();
+        std::thread::spawn(move || {
+            let mut zeile = String::new();
+            let _ = std::io::stdin().read_line(&mut zeile);
+            *a2.lock().unwrap() = Some(matches!(zeile.trim(), "j" | "J" | "ja" | "y"));
+        });
+        let frage = || *antwort.lock().unwrap();
+        if let Err(e) = kopplung::koppeln(ziel, &melden, &frage) {
             eprintln!("Kopplung: {e}");
             std::process::exit(1);
         }

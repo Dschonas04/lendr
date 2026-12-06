@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.3.1
+
+- Kopplung sicherer: Lendr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
+  offen, wenn die Zentrale ihren geschickt hat. So kann niemand dazwischen Schlüssel würfeln,
+  bis beide Codes gleich aussehen. Lendr 1.3.0 koppelt mit dieser Zentrale nicht mehr.
+- Der Code muss jetzt auch in Lendr bestätigt werden („Code stimmt“, bei `--koppeln` mit j),
+  erst dann übernimmt Lendr den Schlüssel. Eine falsche Zentrale im LAN kommt so nicht durch.
+- Zentrale zählt offene Anfragen bei IPv6 je /64.
+
 ## 1.3.0
 
 - **Agent und Kopf:** Lendr findet Lendr-Zentralen im LAN (neue Seite **Server**) oder

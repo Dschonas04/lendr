@@ -99,10 +99,11 @@ Lendr ist dabei der Agent, die Zentrale der Kopf. Gekoppelt wird von Lendr aus:
 
 - Unter **Server** zeigt Lendr die Zentralen im LAN (mDNS), sonst trägt man die Adresse von
   Hand ein. **Koppeln** schickt eine Anfrage an die Zentrale (Port 50054).
-- Beide Seiten zeigen denselben sechsstelligen Code. In der Zentrale unter **Rechner**
-  bestätigen, fertig: Lendr trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
+- Beide Seiten zeigen denselben sechsstelligen Code. In Lendr „Code stimmt“ und in der
+  Zentrale unter **Rechner** bestätigen, fertig: Lendr trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
   Fernverwaltung an. Der gemeinsame Schlüssel entsteht per X25519 auf beiden Seiten und geht
-  nie über die Leitung; der Code verrät einen Mann in der Mitte.
+  nie über die Leitung. Lendr legt seinen öffentlichen Schlüssel erst offen, wenn die Zentrale
+  ihren festgelegt hat (vorher nur als Hash), deshalb verrät der Code einen Mann in der Mitte.
 - Ohne Fenster: `Lendr --koppeln 192.168.1.10`.
 - Weiter möglich: in Lendr die Fernverwaltung einschalten, den Schlüssel kopieren und in der
   Zentrale unter **Von Hand koppeln** eintragen. Oder ganz ohne Zentrale den Server unter
