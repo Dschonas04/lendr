@@ -1,9 +1,9 @@
-//! Fernsteuerung durch die Lendr-Zentrale.
+//! Fernsteuerung durch die Spreadr-Zentrale.
 //!
 //! Abgesichert dreifach: nur Gegenstellen aus „Erlaubte Server“, jede Anfrage mit einer
 //! HMAC-SHA256-Signatur über Methode, Pfad, Zeit und Inhalt (der Schlüssel selbst geht nie
 //! über die Leitung), und jede Signatur gilt nur einmal und nur 60 Sekunden.
-//! Außerdem meldet sich Lendr per mDNS als `_lendr._tcp` im Netz, damit die Zentrale es findet.
+//! Außerdem meldet sich Spreadr per mDNS als `_lendr._tcp` im Netz, damit die Zentrale es findet.
 
 use crate::dienst::{self, Dienst, Phase};
 use crate::einstellungen::{Einstellungen, Variante};
@@ -38,7 +38,7 @@ fn jetzt() -> i64 {
 }
 
 fn rechnername() -> String {
-    sysinfo::System::host_name().unwrap_or_else(|| "Lendr".into())
+    sysinfo::System::host_name().unwrap_or_else(|| "Spreadr".into())
 }
 
 #[derive(Serialize)]
@@ -65,6 +65,8 @@ struct ZustandJson {
     verbindungen: u64,
     abgewiesen: u64,
     einstellungen: EinstellungenJson,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auslastung: Option<crate::auslastung::Auslastung>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -140,6 +142,7 @@ fn zustand_json(d: &Dienst, e: &Einstellungen) -> ZustandJson {
             geraete: Some(e.geraete.clone()),
             wach_halten: Some(e.wach_halten),
         },
+        auslastung: crate::auslastung::aktuell(),
     }
 }
 
@@ -275,10 +278,10 @@ fn beantworten(
     }
     let methode = a.method().as_str().to_string();
     let pfad = a.url().to_string();
-    let zeit: i64 = kopf(&a, "X-Lendr-Zeit")
+    let zeit: i64 = kopf(&a, "X-Spreadr-Zeit")
         .and_then(|z| z.parse().ok())
         .unwrap_or(0);
-    let sig = kopf(&a, "X-Lendr-Signatur").unwrap_or_default();
+    let sig = kopf(&a, "X-Spreadr-Signatur").unwrap_or_default();
     let erwartet = signatur(&e.schluessel, &methode, &pfad, zeit, &inhalt);
     let gleich = sig.len() == erwartet.len()
         && sig

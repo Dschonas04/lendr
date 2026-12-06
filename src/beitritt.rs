@@ -1,16 +1,16 @@
-//! Beitritt per Einladung aus der Lendr-Zentrale, ohne Code.
+//! Beitritt per Einladung aus der Spreadr-Zentrale, ohne Code.
 //!
-//! Wer Lendr in der Weboberfläche der Zentrale herunterlädt, bekommt eine Datei mit
+//! Wer Spreadr in der Weboberfläche der Zentrale herunterlädt, bekommt eine Datei mit
 //! eingebauter Einladung: unter Windows und Linux hängt sie hinten an der Programmdatei (oder am
 //! Installer, der sie mit `--einladung` übergibt), unter macOS liegt sie als
-//! `Lendr-Einladung.lendr` neben Lendr.app. Ziehen der Datei ins Fenster geht auch.
+//! `Spreadr-Einladung.spreadr` neben Spreadr.app. Ziehen der Datei ins Fenster geht auch.
 //!
 //! Die Einladung enthält Kennung, ein 256-Bit-Geheimnis, die Adressen und den Fingerabdruck
 //! der Zentrale (SHA-256 ihres ML-DSA-65-Schlüssels). Beim Beitritt:
-//! - schickt Lendr X25519- und ML-KEM-768-Schlüssel und weist per HMAC nach, dass es die
+//! - schickt Spreadr X25519- und ML-KEM-768-Schlüssel und weist per HMAC nach, dass es die
 //!   Einladung hat (das Geheimnis geht nicht über die Leitung),
 //! - antwortet die Zentrale mit eigenem X25519-Schlüssel, ML-KEM-Kapsel und einer
-//!   ML-DSA-65-Signatur über den Austausch; Lendr prüft sie gegen den Fingerabdruck,
+//!   ML-DSA-65-Signatur über den Austausch; Spreadr prüft sie gegen den Fingerabdruck,
 //! - hängt der Schlüssel für die Fernverwaltung von Geheimnis, X25519 und ML-KEM ab.
 //!
 //! Gegenstück: `zentrale/einladung.go`.
@@ -61,7 +61,7 @@ impl Einladung {
     }
 }
 
-/// Liest eine Einladung: angehängt an eine Datei oder als reine JSON-Datei (.lendr).
+/// Liest eine Einladung: angehängt an eine Datei oder als reine JSON-Datei (.spreadr).
 pub fn aus_bytes(b: &[u8]) -> Option<Einladung> {
     let e: Einladung = if b.len() > 20 && &b[b.len() - 16..] == MAGIE {
         let n = u32::from_be_bytes(b[b.len() - 20..b.len() - 16].try_into().ok()?) as usize;
@@ -87,11 +87,11 @@ pub fn aus_datei(pfad: &Path) -> Option<Einladung> {
     aus_bytes(&b)
 }
 
-/// Einladung in der eigenen Programmdatei oder (macOS) neben Lendr.app bzw. im
+/// Einladung in der eigenen Programmdatei oder (macOS) neben Spreadr.app bzw. im
 /// Download-Ordner.
 /// Gibt zurück, ob die Einladung vertrauenswürdig ist: nur eine in der eigenen
 /// Programmdatei. Dateien daneben oder im Download-Ordner kann jede Webseite ablegen, die muss
-/// der Benutzer in Lendr bestätigen.
+/// der Benutzer in Spreadr bestätigen.
 fn suchen(e: &Einstellungen) -> Option<(Einladung, bool)> {
     let exe = std::env::current_exe().ok()?;
     if let Some(x) = aus_datei(&exe) {
@@ -99,17 +99,18 @@ fn suchen(e: &Einstellungen) -> Option<(Einladung, bool)> {
     }
     if cfg!(target_os = "macos") && e.zentrale.is_none() {
         let mut orte: Vec<PathBuf> = Vec::new();
-        // …/Lendr.app/Contents/MacOS/lendr → Ordner, in dem Lendr.app liegt
+        // …/Spreadr.app/Contents/MacOS/spreadr → Ordner, in dem Spreadr.app liegt
         if let Some(app) = exe.ancestors().nth(3) {
-            orte.push(app.join("Lendr-Einladung.lendr"));
+            orte.push(app.join("Spreadr-Einladung.spreadr"));
         }
         if let Some(dl) = dirs::download_dir() {
-            orte.push(dl.join("Lendr-Einladung.lendr"));
+            orte.push(dl.join("Spreadr-Einladung.spreadr"));
             if let Ok(l) = std::fs::read_dir(&dl) {
                 for d in l.flatten().filter(|d| {
-                    d.file_name().to_string_lossy().starts_with("Lendr-macOS") && d.path().is_dir()
+                    d.file_name().to_string_lossy().starts_with("Spreadr-macOS")
+                        && d.path().is_dir()
                 }) {
-                    orte.push(d.path().join("Lendr-Einladung.lendr"));
+                    orte.push(d.path().join("Spreadr-Einladung.spreadr"));
                 }
             }
         }
@@ -119,7 +120,7 @@ fn suchen(e: &Einstellungen) -> Option<(Einladung, bool)> {
 }
 
 /// Merkt sich eine neue Einladung als offen, wenn sie nicht schon erledigt ist. `pruefen`:
-/// erst nach Bestätigung in Lendr beitreten (Einladung nicht aus der eigenen Datei).
+/// erst nach Bestätigung in Spreadr beitreten (Einladung nicht aus der eigenen Datei).
 pub fn aufnehmen(x: Einladung, pruefen: bool) -> bool {
     let mut e = Einstellungen::laden();
     if e.erledigt.contains(&x.einladung)
@@ -138,7 +139,7 @@ pub fn aufnehmen(x: Einladung, pruefen: bool) -> bool {
     e.speichern().is_ok()
 }
 
-/// Antwort auf die Rückfrage in Lendr, nur für genau die angezeigte Einladung.
+/// Antwort auf die Rückfrage in Spreadr, nur für genau die angezeigte Einladung.
 pub fn bestaetigen(id: &str, ja: bool, log: impl Fn(String) + Send + 'static) {
     let mut e = Einstellungen::laden();
     let Some(x) = e.einladung.clone().filter(|x| x.einladung == id) else {
@@ -360,13 +361,13 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
         hex::decode(&x.geheimnis).map_err(|_| Fehler::Endgueltig("Einladung kaputt".into()))?;
     let e = Einstellungen::laden();
     let rechner: String = sysinfo::System::host_name()
-        .unwrap_or_else(|| "Lendr".into())
+        .unwrap_or_else(|| "Spreadr".into())
         .chars()
         .filter(|c| c.is_alphanumeric() || " ._-'".contains(*c))
         .take(64)
         .collect();
     let rechner = if rechner.is_empty() {
-        "Lendr".to_string()
+        "Spreadr".to_string()
     } else {
         rechner
     };
@@ -404,7 +405,7 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
     };
 
     let agent = ureq::AgentBuilder::new()
-        .user_agent(concat!("Lendr/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Spreadr/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Duration::from_secs(3))
         .timeout(Duration::from_secs(15))
         .build();

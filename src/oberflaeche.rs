@@ -243,7 +243,7 @@ impl App {
                     if let Some(t) = &self.logo {
                         ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(26.0)));
                     }
-                    ui.label(RichText::new("Lendr").strong().size(17.0));
+                    ui.label(RichText::new("Spreadr").strong().size(17.0));
                 });
                 ui.add_space(14.0);
                 for (s, name) in [
@@ -299,7 +299,7 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(format!("Lendr {} ist erschienen.", n.version));
+                        ui.label(format!("Spreadr {} ist erschienen.", n.version));
                         if ui.link("Herunterladen").clicked() {
                             ui.ctx().open_url(egui::OpenUrl::new_tab(&n.adresse));
                         }
@@ -392,6 +392,54 @@ impl App {
             }
         });
 
+        if let Some(a) = crate::auslastung::aktuell() {
+            Self::karte(ui, "Auslastung", |ui| {
+                let balken = |ui: &mut egui::Ui, titel: &str, anteil: f32, text: String| {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([150.0, 18.0], egui::Label::new(titel).truncate());
+                        let farbe = if anteil > 0.9 {
+                            f.schlecht
+                        } else if anteil > 0.7 {
+                            f.warn
+                        } else {
+                            f.akzent
+                        };
+                        ui.add(
+                            egui::ProgressBar::new(anteil.clamp(0.0, 1.0))
+                                .fill(farbe)
+                                .text(text)
+                                .desired_height(16.0),
+                        );
+                    });
+                };
+                let gb = |mib: u64| format!("{:.1} GB", mib as f64 / 1024.0);
+                for g in &a.grafik {
+                    let anteil = g.belegt_mib as f32 / g.gesamt_mib.max(1) as f32;
+                    balken(
+                        ui,
+                        &format!("{} Speicher", g.name),
+                        anteil,
+                        format!("{} von {}", gb(g.belegt_mib), gb(g.gesamt_mib)),
+                    );
+                    if let Some(l) = g.last {
+                        balken(
+                            ui,
+                            &format!("{} Last", g.name),
+                            l as f32 / 100.0,
+                            format!("{l} %"),
+                        );
+                    }
+                }
+                balken(
+                    ui,
+                    "Arbeitsspeicher",
+                    a.ram_belegt_mib as f32 / a.ram_gesamt_mib.max(1) as f32,
+                    format!("{} von {}", gb(a.ram_belegt_mib), gb(a.ram_gesamt_mib)),
+                );
+                balken(ui, "Prozessor", a.cpu / 100.0, format!("{:.0} %", a.cpu));
+            });
+        }
+
         Self::karte(ui, "Verbindung", |ui| {
             if aktiv.is_empty() {
                 ui.label(RichText::new("Kein Server verbunden").color(f.muted));
@@ -483,7 +531,7 @@ impl App {
                 );
                 ui.label(
                     RichText::new(
-                        "Lendr läuft dann auch, wenn sich niemand anmeldet, und wird von der Zentrale \
+                        "Spreadr läuft dann auch, wenn sich niemand anmeldet, und wird von der Zentrale \
                          gesteuert. Zum Einrichten fragt Windows einmal nach Administratorrechten.",
                     )
                     .color(f.muted)
@@ -494,9 +542,9 @@ impl App {
             if hintergrund::MIT_SYMBOL {
                 ui.label(
                     RichText::new(if cfg!(windows) {
-                        "Schließt du das Fenster während der Freigabe, läuft Lendr im Infobereich der Taskleiste weiter."
+                        "Schließt du das Fenster während der Freigabe, läuft Spreadr im Infobereich der Taskleiste weiter."
                     } else {
-                        "Schließt du das Fenster während der Freigabe, läuft Lendr in der Menüleiste weiter."
+                        "Schließt du das Fenster während der Freigabe, läuft Spreadr in der Menüleiste weiter."
                     })
                     .color(f.muted)
                     .size(12.0),
@@ -506,11 +554,11 @@ impl App {
         Self::karte(ui, "Fernverwaltung", |ui| {
             ui.checkbox(
                 &mut e.fernverwaltung,
-                "Steuerung durch die Lendr-Zentrale erlauben",
+                "Steuerung durch die Spreadr-Zentrale erlauben",
             );
             ui.label(
                 RichText::new(format!(
-                    "Die Zentrale findet Lendr automatisch im Netz und meldet sich über Port {}. \
+                    "Die Zentrale findet Spreadr automatisch im Netz und meldet sich über Port {}. \
                      Erlaubt sind nur die Server von oben, jede Anfrage ist mit dem Schlüssel signiert.",
                     e.port.wrapping_add(1)
                 ))
@@ -645,7 +693,7 @@ impl App {
         ui.label(RichText::new("Server").strong().size(22.0));
         ui.label(
             RichText::new(
-                "Lendr ist der Agent, die Lendr-Zentrale auf dem llama.cpp-Server der Kopf. \
+                "Spreadr ist der Agent, die Spreadr-Zentrale auf dem llama.cpp-Server der Kopf. \
                  Nach dem Koppeln steuert die Zentrale Freigabe und Einstellungen und nimmt diese \
                  Grafikkarte in den Verbund.",
             )
@@ -794,7 +842,7 @@ impl App {
             if funde.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Suche nach Lendr-Zentralen im LAN …").color(f.muted));
+                    ui.label(RichText::new("Suche nach Spreadr-Zentralen im LAN …").color(f.muted));
                 });
             }
             for fund in &funde {
@@ -904,7 +952,7 @@ impl eframe::App for App {
                 self.verwaltung_abgleichen();
             }
         }
-        // Einladung (.lendr oder heruntergeladene Lendr-Datei) ins Fenster gezogen.
+        // Einladung (.spreadr oder heruntergeladene Spreadr-Datei) ins Fenster gezogen.
         let gezogen: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -940,7 +988,7 @@ impl eframe::App for App {
         if let Some(s) = &mut self.symbol {
             s.abgleichen(laeuft);
         }
-        // Schließen während der Freigabe: Fenster weg, Lendr läuft im Symbol weiter.
+        // Schließen während der Freigabe: Fenster weg, Spreadr läuft im Symbol weiter.
         if ctx.input(|i| i.viewport().close_requested())
             && laeuft
             && self.symbol.is_some()

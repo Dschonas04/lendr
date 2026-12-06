@@ -1,6 +1,6 @@
 package main
 
-// Der Verbund: welche Lendr-Rechner der llama-server mitnimmt. Die Zentrale schreibt
+// Der Verbund: welche Spreadr-Rechner der llama-server mitnimmt. Die Zentrale schreibt
 // dafür verbund.ini (je Modell ein Abschnitt mit rpc = ...), der llama-server-Dienst
 // hängt sie beim Start an seine modelle.ini an. Danach wird er neu gestartet.
 
@@ -48,7 +48,7 @@ func hauptversion(v string) string {
 // iniText baut verbund.ini.
 func iniText(modelle []Modell, rpc []string) string {
 	var b strings.Builder
-	b.WriteString("\n; Von der Lendr-Zentrale geschrieben, nicht von Hand ändern.\n")
+	b.WriteString("\n; Von der Spreadr-Zentrale geschrieben, nicht von Hand ändern.\n")
 	for _, m := range modelle {
 		fmt.Fprintf(&b, "\n[%s]\nmodel = %s\n", m.Name, m.Datei)
 		if len(rpc) > 0 {
@@ -128,13 +128,13 @@ func (z *Zentrale) automatisch() {
 
 // ServerLage beschreibt den llama-server und seine Grafikkarten.
 type ServerLage struct {
-	Erreichbar   bool           `json:"erreichbar"`
-	Build        string         `json:"build"`
-	RPCProtokoll string         `json:"rpc_protokoll"`
-	Grafik       []LendrGeraet  `json:"grafik"`
-	Modelle      []ServerModell `json:"modelle"`
-	Dateien      []ModellDatei  `json:"dateien"`
-	FreiPlatte   uint64         `json:"frei_platte"`
+	Erreichbar   bool            `json:"erreichbar"`
+	Build        string          `json:"build"`
+	RPCProtokoll string          `json:"rpc_protokoll"`
+	Grafik       []SpreadrGeraet `json:"grafik"`
+	Modelle      []ServerModell  `json:"modelle"`
+	Dateien      []ModellDatei   `json:"dateien"`
+	FreiPlatte   uint64          `json:"frei_platte"`
 }
 
 // ServerModell ist ein Eintrag aus GET /models des Routers.
@@ -197,7 +197,7 @@ func (z *Zentrale) serverAbfragen() {
 			}
 			gesamt, _ := strconv.ParseUint(strings.TrimSpace(t[1]), 10, 64)
 			belegt, _ := strconv.ParseUint(strings.TrimSpace(t[2]), 10, 64)
-			s.Grafik = append(s.Grafik, LendrGeraet{Name: fmt.Sprintf("CUDA%d", i),
+			s.Grafik = append(s.Grafik, SpreadrGeraet{Name: fmt.Sprintf("CUDA%d", i),
 				Beschreibung: strings.TrimSpace(t[0]), GesamtMiB: gesamt, FreiMiB: gesamt - min(belegt, gesamt)})
 		}
 	}

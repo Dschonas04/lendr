@@ -4,11 +4,11 @@ package main
 //
 // Jeder Download trägt eine eigene Einladung: Kennung, 256-Bit-Geheimnis, die Adressen und den
 // Fingerabdruck der Zentrale (ML-DSA-65). Bei Windows und Linux hängt sie hinten an der
-// Programmdatei (Lendr liest sich beim Start selbst), bei macOS liegt sie als
-// Lendr-Einladung.lendr neben Lendr.app im Zip (die App selbst bleibt unverändert signiert).
+// Programmdatei (Spreadr liest sich beim Start selbst), bei macOS liegt sie als
+// Spreadr-Einladung.spreadr neben Spreadr.app im Zip (die App selbst bleibt unverändert signiert).
 //
 // Beitritt (POST /api/beitreten auf dem Agenten-Port), alles Post-Quantum:
-//   - Lendr schickt X25519- und ML-KEM-768-Schlüssel und weist mit HMAC(Geheimnis) nach,
+//   - Spreadr schickt X25519- und ML-KEM-768-Schlüssel und weist mit HMAC(Geheimnis) nach,
 //     dass es die Einladung hat. Das Geheimnis selbst geht nie über die Leitung.
 //   - Die Zentrale antwortet mit eigenem X25519-Schlüssel, ML-KEM-Kapsel, ihrem öffentlichen
 //     ML-DSA-Schlüssel und einer Signatur über den ganzen Austausch.
@@ -44,7 +44,7 @@ import (
 const (
 	einladungDauer = 7 * 24 * time.Hour
 	einladungMagie = "LENDR-EINLADUNG1" // 16 Byte, ganz am Ende der Datei
-	releaseBasis   = "https://github.com/Dschonas04/lendr/releases/download/v"
+	releaseBasis   = "https://github.com/Dschonas04/spreadr/releases/download/v"
 )
 
 // agentenSummen setzt der Release-Bau: "datei=sha256,datei=sha256". Leer = Entwicklerbau,
@@ -110,10 +110,10 @@ type agentDatei struct {
 }
 
 var agentenListe = []agentDatei{
-	{"windows", "Windows (Installer)", "Lendr-Setup.exe", "anhang", ".exe"},
-	{"windows-portabel", "Windows (ohne Installation)", "Lendr.exe", "anhang", ".exe"},
-	{"macos", "macOS", "Lendr-macOS.zip", "zip", ".zip"},
-	{"linux", "Linux (x86_64)", "lendr-linux-x86_64", "anhang", ""},
+	{"windows", "Windows (Installer)", "Spreadr-Setup.exe", "anhang", ".exe"},
+	{"windows-portabel", "Windows (ohne Installation)", "Spreadr.exe", "anhang", ".exe"},
+	{"macos", "macOS", "Spreadr-macOS.zip", "zip", ".zip"},
+	{"linux", "Linux (x86_64)", "spreadr-linux-x86_64", "anhang", ""},
 }
 
 type agentenStand struct {
@@ -324,7 +324,7 @@ func (z *Zentrale) herunterladen(w http.ResponseWriter, r *http.Request) {
 }
 
 func dateiTeil(s string) string {
-	s = strings.TrimPrefix(s, "Lendr-Zentrale ")
+	s = strings.TrimPrefix(s, "Spreadr-Zentrale ")
 	var b strings.Builder
 	for _, c := range s {
 		if c < 128 && (c == '-' || c == '.' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
@@ -337,7 +337,7 @@ func dateiTeil(s string) string {
 	return b.String()
 }
 
-// zipMitEinladung kopiert das Zip (Lendr.app) unverändert und legt die Einladung daneben.
+// zipMitEinladung kopiert das Zip (Spreadr.app) unverändert und legt die Einladung daneben.
 func zipMitEinladung(w io.Writer, f *os.File, groesse int64, d einladungDaten) error {
 	zr, err := zip.NewReader(f, groesse)
 	if err != nil {
@@ -350,7 +350,7 @@ func zipMitEinladung(w io.Writer, f *os.File, groesse int64, d einladungDaten) e
 		}
 	}
 	roh, _ := json.MarshalIndent(d, "", "  ")
-	k := &zip.FileHeader{Name: "Lendr-Einladung.lendr", Method: zip.Deflate, Modified: time.Now()}
+	k := &zip.FileHeader{Name: "Spreadr-Einladung.spreadr", Method: zip.Deflate, Modified: time.Now()}
 	k.SetMode(0o600)
 	ew, err := zw.CreateHeader(k)
 	if err != nil {
@@ -403,7 +403,7 @@ type beitrittWunsch struct {
 	Version   string `json:"version"`
 	X25519    string `json:"x25519"`
 	MLKEM     string `json:"mlkem"`
-	// Adresse, mit der Lendr verbunden ist: steckt im Nachweis und in der Mitschrift, damit
+	// Adresse, mit der Spreadr verbunden ist: steckt im Nachweis und in der Mitschrift, damit
 	// niemand die Anfrage über eine andere Adresse weiterreicht.
 	Ziel     string `json:"ziel"`
 	Nachweis string `json:"nachweis"`
@@ -424,7 +424,7 @@ func (b beitrittWunsch) nachweisText() []byte {
 	return felder("lendr-beitritt-a", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM, b.Ziel)
 }
 
-// beitrittAbleiten: Mitschrift und Schlüssel, genau wie in Lendr (beitritt.rs).
+// beitrittAbleiten: Mitschrift und Schlüssel, genau wie in Spreadr (beitritt.rs).
 func beitrittAbleiten(geheim, ssX, ssK []byte, b beitrittWunsch, zX, ct string) (mitschrift []byte, schluessel string) {
 	t := sha256.Sum256(felder("lendr-beitritt-t", b.Einladung, b.Rechner, strconv.Itoa(b.Port), b.Version, b.X25519, b.MLKEM, b.Ziel, zX, ct))
 	h := sha256.New()
@@ -438,7 +438,7 @@ func beitrittAbleiten(geheim, ssX, ssK []byte, b beitrittWunsch, zX, ct string) 
 
 var errSchonBenutzt = errors.New("schon benutzt")
 
-// eigeneZiel: ist die Adresse, mit der Lendr verbunden zu sein meint, die lokale Adresse
+// eigeneZiel: ist die Adresse, mit der Spreadr verbunden zu sein meint, die lokale Adresse
 // dieser Verbindung (samt Port)? Hinter einer Portweiterleitung (Container ohne Host-Netz)
 // zählt zusätzlich ZENTRALE_IP.
 func eigeneZiel(ziel string, lokal net.Addr) bool {
@@ -496,7 +496,7 @@ func (z *Zentrale) beitreten(w http.ResponseWriter, r *http.Request) {
 	}
 	lokal, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if !eigeneZiel(b.Ziel, lokal) {
-		fehler(w, http.StatusBadRequest, "Lendr ist mit "+b.Ziel+" verbunden, das ist keine Adresse dieser Zentrale (ZENTRALE_IP setzen)")
+		fehler(w, http.StatusBadRequest, "Spreadr ist mit "+b.Ziel+" verbunden, das ist keine Adresse dieser Zentrale (ZENTRALE_IP setzen)")
 		return
 	}
 	d := z.daten.lesen()
@@ -573,7 +573,7 @@ func (z *Zentrale) beitreten(w http.ResponseWriter, r *http.Request) {
 		fehler(w, http.StatusInternalServerError, "nicht gespeichert")
 		return
 	}
-	z.melden(fmt.Sprintf("Beigetreten per Einladung: %s (%s, Lendr %s)", b.Rechner, von, b.Version))
+	z.melden(fmt.Sprintf("Beigetreten per Einladung: %s (%s, Spreadr %s)", b.Rechner, von, b.Version))
 	json200(w, map[string]string{
 		"kopf":         kopfName(),
 		"x25519":       zX,

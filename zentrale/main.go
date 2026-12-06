@@ -1,4 +1,4 @@
-// Lendr-Zentrale: Weboberfläche auf dem llama.cpp-Server. Findet Lendr-Rechner im Netz,
+// Spreadr-Zentrale: Weboberfläche auf dem llama.cpp-Server. Findet Spreadr-Rechner im Netz,
 // schaltet ihre Freigabe, stellt sie ein und baut daraus den Verbund für llama-server.
 package main
 
@@ -42,9 +42,9 @@ type Konfig struct {
 	Build        string
 	// Erlaubte Hostnamen im Host-Kopf, dazu immer jede IP-Adresse (gegen DNS-Rebinding).
 	Hosts []string
-	// Adresse für Lendr-Agenten (Kopplung), leer = aus.
+	// Adresse für Spreadr-Agenten (Kopplung), leer = aus.
 	Agenten string
-	// Ordner mit den Lendr-Dateien zum Herunterladen.
+	// Ordner mit den Spreadr-Dateien zum Herunterladen.
 	AgentenOrdner string
 	// HTTPS: an, aus oder leer (automatisch: aus nur auf Loopback, dann sitzt ein Proxy davor).
 	TLS string
@@ -89,12 +89,12 @@ func (z *Zentrale) melden(text string) {
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
-		fmt.Println("Lendr-Zentrale", version)
+		fmt.Println("Spreadr-Zentrale", version)
 		return
 	}
 	cfg := Konfig{
 		Adresse:      umgebung("ZENTRALE_ADRESSE", "127.0.0.1:28430"),
-		Daten:        umgebung("ZENTRALE_DATEN", "/var/lib/lendr-zentrale"),
+		Daten:        umgebung("ZENTRALE_DATEN", "/var/lib/spreadr-zentrale"),
 		LlamaURL:     strings.TrimRight(umgebung("LLAMA_URL", "http://127.0.0.1:31434"), "/"),
 		ModellOrdner: umgebung("LLAMA_MODELLE", "/srv/llama/models"),
 		VerbundIni:   umgebung("VERBUND_INI", "/srv/llama/verbund.ini"),
@@ -117,7 +117,7 @@ func main() {
 	z := &Zentrale{cfg: cfg, daten: daten, lader: &Lader{ordner: cfg.ModellOrdner}}
 	z.server.Build = cfg.Build
 	z.server.RPCProtokoll = rpcProtokollLesen(cfg.RPCKopf)
-	z.sso = NeuesSSO("Lendr-Zentrale", cfg.Daten+"/sso.json", "ZENTRALE_SSO_AUS")
+	z.sso = NeuesSSO("Spreadr-Zentrale", cfg.Daten+"/sso.json", "ZENTRALE_SSO_AUS")
 	z.sso.Frei = []string{"/statisch/"}
 	if z.identitaet, err = identitaetLaden(cfg.Daten); err != nil {
 		log.Fatal(err)
@@ -157,10 +157,10 @@ func main() {
 		}
 		z.zerts = zerts
 		srv.TLSConfig = k
-		log.Printf("Lendr-Zentrale %s auf https://%s (TLS 1.3, X25519MLKEM768, Zertifikat SHA-256 %s)", version, cfg.Adresse, zerts.lesen().Fingerabdruck)
+		log.Printf("Spreadr-Zentrale %s auf https://%s (TLS 1.3, X25519MLKEM768, Zertifikat SHA-256 %s)", version, cfg.Adresse, zerts.lesen().Fingerabdruck)
 		log.Fatal(srv.ListenAndServeTLS("", ""))
 	}
-	log.Printf("Lendr-Zentrale %s auf %s (ohne TLS, Proxy davor)", version, cfg.Adresse)
+	log.Printf("Spreadr-Zentrale %s auf %s (ohne TLS, Proxy davor)", version, cfg.Adresse)
 	log.Fatal(srv.ListenAndServe())
 }
 
@@ -353,7 +353,7 @@ func (z *Zentrale) koppeln(w http.ResponseWriter, r *http.Request) error {
 		return errors.New("diese Adresse geht nicht")
 	}
 	if len(e.Schluessel) < 32 {
-		return errors.New("Schlüssel fehlt: in Lendr unter Einstellungen, Fernverwaltung, Kopieren")
+		return errors.New("Schlüssel fehlt: in Spreadr unter Einstellungen, Fernverwaltung, Kopieren")
 	}
 	g := Geraet{ID: neueID(), Name: e.Name, Adresse: e.Adresse, Port: e.Port, Schluessel: e.Schluessel, ImVerbund: true}
 	st, err := anfrage(g, http.MethodGet, "/api/zustand", nil)

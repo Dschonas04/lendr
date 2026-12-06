@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestSignaturWieLendr(t *testing.T) {
-	// Gegenprobe zu verwaltung::signatur in Lendr (gleicher Aufbau, HMAC-SHA256).
+func TestSignaturWieSpreadr(t *testing.T) {
+	// Gegenprobe zu verwaltung::signatur in Spreadr (gleicher Aufbau, HMAC-SHA256).
 	a := signatur("geheim", "GET", "/api/zustand", 1700000000, nil)
 	if len(a) != 64 || a == signatur("geheim", "GET", "/api/zustand", 1700000001, nil) {
 		t.Fatal(a)
@@ -66,7 +66,7 @@ func TestOeffentlich(t *testing.T) {
 }
 
 func TestAbleitenFest(t *testing.T) {
-	// Gleiche Werte prüft kopplung::tests in Lendr.
+	// Gleiche Werte prüft kopplung::tests in Spreadr.
 	g := make([]byte, 32)
 	a := make([]byte, 32)
 	k := make([]byte, 32)

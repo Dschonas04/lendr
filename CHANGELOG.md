@@ -1,5 +1,17 @@
 # Änderungen
 
+## 2.0.0
+
+- Lendr heißt jetzt **Spreadr** (Programm, Zentrale, Installer, Container-Image
+  `ghcr.io/dschonas04/spreadr-zentrale`, Repository). Beim ersten Start übernimmt Spreadr
+  Einstellungen, Kopplung und Downloads aus dem alten Lendr-Ordner, der Windows-Installer
+  entfernt das alte Lendr und übernimmt den Autostart. Kopplungen bleiben gültig: die
+  Protokollkennungen (mDNS-Dienste, Schlüsselableitung, Einladungsformat) sind unverändert.
+- Auslastung: Spreadr zeigt Speicher und Last der Grafikkarten (NVIDIA über nvidia-smi, Mac
+  über den gemeinsamen Speicher), Arbeitsspeicher und Prozessor an und meldet sie der
+  Zentrale, die sie bei jedem Rechner anzeigt.
+- Geräteliste auf dem Mac ohne Metal-Meldungen („allocating“, „found device“ …).
+
 ## 1.5.3
 
 - Fenster: Nach dem Beitritt blieb die Fernverwaltung aus („Port 50053 belegt“), weil Lendr

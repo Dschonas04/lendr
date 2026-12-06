@@ -1841,41 +1841,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "lendr"
-version = "1.5.3"
-dependencies = [
- "chrono",
- "dirs",
- "eframe",
- "flate2",
- "getrandom 0.3.4",
- "hex",
- "hmac",
- "if-addrs",
- "image",
- "ipnet",
- "mdns-sd",
- "ml-dsa",
- "ml-kem",
- "raw-window-handle",
- "serde",
- "serde_json",
- "sha2",
- "socket2 0.5.10",
- "sysinfo",
- "tar",
- "tiny_http",
- "tokio",
- "tray-icon",
- "ureq",
- "windows-sys 0.59.0",
- "winreg",
- "winresource",
- "x25519-dalek",
- "zip",
-]
-
-[[package]]
 name = "libappindicator"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3298,6 +3263,41 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+
+[[package]]
+name = "spreadr"
+version = "2.0.0"
+dependencies = [
+ "chrono",
+ "dirs",
+ "eframe",
+ "flate2",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac",
+ "if-addrs",
+ "image",
+ "ipnet",
+ "mdns-sd",
+ "ml-dsa",
+ "ml-kem",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "sha2",
+ "socket2 0.5.10",
+ "sysinfo",
+ "tar",
+ "tiny_http",
+ "tokio",
+ "tray-icon",
+ "ureq",
+ "windows-sys 0.59.0",
+ "winreg",
+ "winresource",
+ "x25519-dalek",
+ "zip",
+]
 
 [[package]]
 name = "stable_deref_trait"

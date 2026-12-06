@@ -2,7 +2,7 @@ package main
 
 // Identität der Zentrale: ein ML-DSA-65-Schlüsselpaar (Post-Quantum-Signatur, FIPS 204),
 // beim ersten Start erzeugt. Jeder Agent-Download trägt den Fingerabdruck (SHA-256 des
-// öffentlichen Schlüssels); beim Beitritt signiert die Zentrale ihre Antwort, und Lendr
+// öffentlichen Schlüssels); beim Beitritt signiert die Zentrale ihre Antwort, und Spreadr
 // prüft, dass sie wirklich von der Zentrale kommt, bei der es heruntergeladen wurde.
 
 import (

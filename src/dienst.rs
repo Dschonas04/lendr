@@ -2,7 +2,7 @@
 //! an ihn weiter.
 //!
 //! Der RPC-Dienst bedient nur eine Gegenstelle gleichzeitig. Bricht eine Verbindung ab, ohne
-//! sauber geschlossen zu werden, hängt er sonst bis zum Neustart. Lendr ersetzt deshalb eine
+//! sauber geschlossen zu werden, hängt er sonst bis zum Neustart. Spreadr ersetzt deshalb eine
 //! alte Verbindung, sobald eine neue erlaubte hereinkommt.
 
 use crate::einstellungen::{Einstellungen, daten_ordner};
@@ -82,7 +82,7 @@ pub fn log(z: &Geteilt, text: impl Into<String>) {
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(daten_ordner().join("lendr.log"))
+        .open(daten_ordner().join("spreadr.log"))
     {
         let _ = writeln!(f, "{zeile}");
     }
@@ -187,7 +187,7 @@ fn pid_datei() -> std::path::PathBuf {
     daten_ordner().join("rpc.pid")
 }
 
-/// Beendet RPC-Dienste, die von einem früheren Lendr-Lauf übrig sind (Absturz, Abmeldung).
+/// Beendet RPC-Dienste, die von einem früheren Spreadr-Lauf übrig sind (Absturz, Abmeldung).
 fn reste_beenden(z: &Geteilt) {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let basis = daten_ordner().join("llama");
@@ -207,7 +207,7 @@ fn reste_beenden(z: &Geteilt) {
 }
 
 /// macOS und Linux beenden Kindprozesse nicht mit dem Elternprozess. Ein kleiner Wächter
-/// (Lendr selbst mit `--waechter`) beendet den RPC-Dienst, sobald Lendr verschwindet, auch
+/// (Spreadr selbst mit `--waechter`) beendet den RPC-Dienst, sobald Spreadr verschwindet, auch
 /// nach einem Absturz oder `kill -9`.
 #[cfg(unix)]
 fn waechter_starten(kind_pid: u32) {
@@ -221,7 +221,7 @@ fn waechter_starten(kind_pid: u32) {
     }
 }
 
-/// Läuft als eigener Prozess, Elternprozess ist Lendr.
+/// Läuft als eigener Prozess, Elternprozess ist Spreadr.
 #[cfg(unix)]
 pub fn waechter(kind_pid: u32) {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -271,7 +271,12 @@ fn ausgabe_lesen(z: Geteilt, quelle: impl std::io::Read + Send + 'static) {
                 z.lock().unwrap().geraete.clear();
             } else if in_geraeten {
                 match t.split_once(": ") {
-                    Some((name, rest)) if !name.contains(' ') && name != "transport" => {
+                    // Nur echte Geräte („CUDA0: … (16275 MiB, …)“), keine Metal-Meldungen.
+                    Some((name, rest))
+                        if name.chars().all(|c| c.is_ascii_alphanumeric())
+                            && name.chars().any(|c| c.is_ascii_digit())
+                            && rest.contains("MiB") =>
+                    {
                         z.lock().unwrap().geraete.push(Geraet {
                             name: name.to_string(),
                             beschreibung: rest.to_string(),

@@ -1,6 +1,6 @@
 package main
 
-// Findet Lendr-Rechner im Netz: Lendr meldet sich per mDNS als _lendr._tcp.
+// Findet Spreadr-Rechner im Netz: Spreadr meldet sich per mDNS als _lendr._tcp.
 // Eigene kleine Abfrage: eine PTR-Frage an 224.0.0.251:5353, dann vier Sekunden
 // lang in der Gruppe mithören (PTR, SRV, TXT und A stehen meist im selben Paket).
 
@@ -15,9 +15,9 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-const lendrDienst = "_lendr._tcp.local."
+const spreadrDienst = "_lendr._tcp.local."
 
-// Fund ist ein Lendr im Netz, gekoppelt oder nicht.
+// Fund ist ein Spreadr im Netz, gekoppelt oder nicht.
 type Fund struct {
 	Name    string `json:"name"`
 	Adresse string `json:"adresse"`
@@ -54,7 +54,7 @@ func frage() ([]byte, error) {
 		return nil, err
 	}
 	if err := b.Question(dnsmessage.Question{
-		Name: dnsmessage.MustNewName(lendrDienst), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET,
+		Name: dnsmessage.MustNewName(spreadrDienst), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET,
 	}); err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func frage() ([]byte, error) {
 
 func suchen(dauer time.Duration) ([]Fund, error) {
 	gruppe := &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
-	// Nicht jeder mDNS-Dienst antwortet direkt (Lendr per mdns-sd antwortet an die Gruppe),
+	// Nicht jeder mDNS-Dienst antwortet direkt (Spreadr per mdns-sd antwortet an die Gruppe),
 	// deshalb selbst in der Gruppe auf 5353 mithören.
 	c, err := net.ListenMulticastUDP("udp4", nil, gruppe)
 	if err != nil {
@@ -105,7 +105,7 @@ func auswerten(pakete [][]byte) []Fund {
 			name := strings.ToLower(r.Header.Name.String())
 			switch b := r.Body.(type) {
 			case *dnsmessage.PTRResource:
-				if name == lendrDienst {
+				if name == spreadrDienst {
 					instanzen[b.PTR.String()] = true
 				}
 			case *dnsmessage.SRVResource:
@@ -127,7 +127,7 @@ func auswerten(pakete [][]byte) []Fund {
 		if ip == "" {
 			continue
 		}
-		f := Fund{Name: strings.TrimSuffix(inst, "."+lendrDienst), Adresse: ip, Port: int(s.Port)}
+		f := Fund{Name: strings.TrimSuffix(inst, "."+spreadrDienst), Adresse: ip, Port: int(s.Port)}
 		f.Name = strings.ReplaceAll(f.Name, `\ `, " ")
 		for _, t := range txt[inst] {
 			if v, ok := strings.CutPrefix(t, "version="); ok {

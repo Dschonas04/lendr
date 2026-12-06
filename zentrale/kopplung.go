@@ -1,6 +1,6 @@
 package main
 
-// Agenten koppeln sich selbst: Lendr findet die Zentrale im LAN (mDNS _lendr-zentrale._tcp)
+// Agenten koppeln sich selbst: Spreadr findet die Zentrale im LAN (mDNS _lendr-zentrale._tcp)
 // oder bekommt ihre Adresse von Hand und schickt eine Kopplungsanfrage an den Agenten-Port.
 //
 // Beide Seiten tauschen X25519-Schlüssel und leiten daraus den gemeinsamen Schlüssel für
@@ -9,10 +9,10 @@ package main
 // Geheimnis stammt: erst wenn er auf beiden Seiten bestätigt ist, gilt die Kopplung.
 //
 // Damit niemand dazwischen seine Schlüssel so lange würfelt, bis beide Codes gleich sind,
-// sagt Lendr seinen öffentlichen Schlüssel zuerst nur als Hash zu, bekommt dann den der
+// sagt Spreadr seinen öffentlichen Schlüssel zuerst nur als Hash zu, bekommt dann den der
 // Zentrale und legt seinen erst danach offen (wie der Zahlenvergleich bei Bluetooth).
 //
-// Post-Quantum (ab 1.5.0): Lendr schickt neben X25519 einen ML-KEM-768-Schlüssel mit, die
+// Post-Quantum (ab 1.5.0): Spreadr schickt neben X25519 einen ML-KEM-768-Schlüssel mit, die
 // Zentrale kapselt dazu ein zweites Geheimnis. Der Schlüssel hängt von beiden ab (hybrid),
 // ein Quantenrechner, der X25519 bricht, kommt also nicht an ihn heran.
 
@@ -85,7 +85,7 @@ func (a *Anfragen) offen() []Anfrage {
 	return l
 }
 
-// ableiten muss genau wie kopplung::ableiten in Lendr rechnen.
+// ableiten muss genau wie kopplung::ableiten in Spreadr rechnen.
 func ableiten(geteilt, agent, kopf []byte) (schluessel, code string) {
 	h := sha256.New()
 	h.Write([]byte("lendr-schluessel\x00"))
@@ -107,7 +107,7 @@ var rechnerMuster = regexp.MustCompile(`^[\p{L}\p{N} ._'-]{1,64}$`)
 type koppelWunsch struct {
 	Rechner string `json:"rechner"`
 	Port    int    `json:"port"`
-	// sha256 des öffentlichen Schlüssels von Lendr, offengelegt erst im zweiten Schritt.
+	// sha256 des öffentlichen Schlüssels von Spreadr, offengelegt erst im zweiten Schritt.
 	Zusage  string `json:"zusage"`
 	Version string `json:"version"`
 }
@@ -131,7 +131,7 @@ func kopfName() string {
 	if h == "" {
 		h = "Server"
 	}
-	return "Lendr-Zentrale " + h
+	return "Spreadr-Zentrale " + h
 }
 
 // absenderGruppe: IPv4 einzeln, IPv6 je /64 (sonst zählt jede Adresse eines Netzes extra).
@@ -164,7 +164,7 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 	k.Rechner = strings.TrimSpace(k.Rechner)
 	zusage, err := hex.DecodeString(k.Zusage)
 	if err != nil || len(zusage) != 32 || !rechnerMuster.MatchString(k.Rechner) || k.Port < 1024 || k.Port > 65535 || len(k.Version) > 20 {
-		fehler(w, http.StatusBadRequest, "Anfrage ungültig (Lendr ab 1.5.0 nötig)")
+		fehler(w, http.StatusBadRequest, "Anfrage ungültig (Spreadr ab 1.5.0 nötig)")
 		return
 	}
 	eigen, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -197,7 +197,7 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 	json200(w, map[string]string{"id": a.ID, "oeffentlich": hex.EncodeToString(eigen.PublicKey().Bytes()), "kopf": kopfName()})
 }
 
-// koppelOffenlegen: zweiter Schritt, Lendr zeigt seinen Schlüssel, der zur Zusage passen muss.
+// koppelOffenlegen: zweiter Schritt, Spreadr zeigt seinen Schlüssel, der zur Zusage passen muss.
 func (z *Zentrale) koppelOffenlegen(w http.ResponseWriter, r *http.Request) {
 	var k struct {
 		Oeffentlich string `json:"oeffentlich"`
@@ -209,7 +209,7 @@ func (z *Zentrale) koppelOffenlegen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if k.MLKEM == "" {
-		fehler(w, http.StatusBadRequest, "Lendr ab 1.5.0 nötig (Post-Quantum-Kopplung)")
+		fehler(w, http.StatusBadRequest, "Spreadr ab 1.5.0 nötig (Post-Quantum-Kopplung)")
 		return
 	}
 	pub, err := hex.DecodeString(k.Oeffentlich)
@@ -303,7 +303,7 @@ func (z *Zentrale) anfrageBeantworten(w http.ResponseWriter, r *http.Request) er
 		return nil
 	}
 	a.Status = "bestaetigt"
-	// Lendr übernimmt den Schlüssel erst, wenn es „bestaetigt“ liest; etwas Zeit lassen.
+	// Spreadr übernimmt den Schlüssel erst, wenn es „bestaetigt“ liest; etwas Zeit lassen.
 	a.Bis = time.Now().Add(2 * time.Minute)
 	kopie := *a
 	z.anfragen.mu.Unlock()
@@ -381,7 +381,7 @@ func mdnsAntwort(port int, fp string) ([]byte, error) {
 	}
 	h, _ := os.Hostname()
 	if h == "" {
-		h = "lendr-zentrale"
+		h = "spreadr-zentrale"
 	}
 	instanz := dnsmessage.MustNewName(strings.ReplaceAll(h, ".", "-") + "." + zentraleDienst)
 	ziel := dnsmessage.MustNewName(strings.ReplaceAll(h, ".", "-") + ".local.")

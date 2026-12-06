@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Vektor für beitritt.rs in Lendr: dieselben Eingaben müssen denselben Schlüssel ergeben.
+// Vektor für beitritt.rs in Spreadr: dieselben Eingaben müssen denselben Schlüssel ergeben.
 func TestBeitrittAbleitenVektor(t *testing.T) {
 	b := beitrittWunsch{Einladung: "abc", Rechner: "PC", Port: 50053, Version: "1.5.0", X25519: "aa", MLKEM: "bb", Ziel: "10.0.2.16:50054"}
 	g := bytes.Repeat([]byte{1}, 32)

@@ -1,6 +1,6 @@
 //! Welche Gegenstellen sich verbinden dürfen.
 //!
-//! Der llama.cpp-RPC-Dienst selbst kennt keine Anmeldung. Lendr lässt ihn deshalb nur auf
+//! Der llama.cpp-RPC-Dienst selbst kennt keine Anmeldung. Spreadr lässt ihn deshalb nur auf
 //! 127.0.0.1 lauschen und nimmt Verbindungen von außen selbst an: nur Adressen aus dieser
 //! Liste werden durchgereicht.
 
@@ -15,7 +15,7 @@ pub struct Zugang {
 
 impl Zugang {
     /// Liest eine Liste wie `10.0.2.16, 192.168.1.0/24`. Eine leere Liste ist ein Fehler:
-    /// ohne ausdrücklich erlaubte Server gibt Lendr nichts frei.
+    /// ohne ausdrücklich erlaubte Server gibt Spreadr nichts frei.
     pub fn aus_text(text: &str) -> Result<Self, String> {
         let teile: Vec<&str> = text
             .split([',', ';', ' ', '\n'])

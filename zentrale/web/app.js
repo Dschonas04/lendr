@@ -1,4 +1,4 @@
-// Lendr-Zentrale: holt alle drei Sekunden die Lage und zeichnet die aktuelle Seite.
+// Spreadr-Zentrale: holt alle drei Sekunden die Lage und zeichnet die aktuelle Seite.
 (function () {
   "use strict";
   var lage = null, seite = "verbund", offen = {};
@@ -56,6 +56,23 @@
       return '<div class="gpu">' + esc(name) + ' <span class="muted">' + esc(g.name) +
         (g.gesamt_mib ? " · " + gb(g.gesamt_mib) + (g.frei_mib != null ? ", frei " + gb(g.frei_mib) : "") : "") + "</span></div>";
     }).join("");
+  }
+
+  // Auslastung eines Rechners als kleine Balken.
+  function auslastung(a) {
+    if (!a) return "";
+    function zeile(titel, anteil, text) {
+      var p = Math.max(0, Math.min(100, Math.round(anteil * 100)));
+      var k = p > 90 ? "s3" : p > 70 ? "s4" : "s0";
+      return '<div class="last"><span class="klein">' + esc(titel) + '</span><span class="muted klein">' + esc(text) + '</span></div><div class="balken"><span class="' + k + '" style="width:' + p + '%"></span></div>';
+    }
+    var h = '<div class="auslastung">';
+    (a.grafik || []).forEach(function (g) {
+      h += zeile(g.name + " Speicher", g.belegt_mib / Math.max(1, g.gesamt_mib), gb(g.belegt_mib) + " von " + gb(g.gesamt_mib) + (g.last != null ? " · Last " + g.last + " %" : ""));
+    });
+    h += zeile("Arbeitsspeicher", a.ram_belegt_mib / Math.max(1, a.ram_gesamt_mib), gb(a.ram_belegt_mib) + " von " + gb(a.ram_gesamt_mib));
+    h += zeile("Prozessor", a.cpu / 100, Math.round(a.cpu) + " %");
+    return h + "</div>";
   }
 
   // Grafikspeicher im Verbund: Server-Karten und Rechner, die gerade mitmachen.
@@ -156,9 +173,9 @@
     if (!a.length) return "";
     return "<h2>Möchten sich koppeln</h2><div class=\"raster\">" + a.map(function (x) {
       return '<div class="karte rechner"><div class="kopf"><span class="punkt warn"></span><h3>' + esc(x.name) + "</h3></div>" +
-        '<div class="muted klein">' + esc(x.adresse) + " · Lendr " + esc(x.version || "?") + "</div>" +
+        '<div class="muted klein">' + esc(x.adresse) + " · Spreadr " + esc(x.version || "?") + "</div>" +
         '<div><span class="muted klein">Code</span><div class="kopplungscode">' + esc(x.code) + "</div></div>" +
-        '<p class="muted klein">Nur bestätigen, wenn Lendr auf dem Rechner denselben Code zeigt.</p>' +
+        '<p class="muted klein">Nur bestätigen, wenn Spreadr auf dem Rechner denselben Code zeigt.</p>' +
         '<div class="knoepfe"><button class="primaer klein" data-anfrage="' + esc(x.id) + '" data-ok="true">Bestätigen</button>' +
         '<button class="klein gefahr" data-anfrage="' + esc(x.id) + '" data-ok="false">Ablehnen</button></div></div>';
     }).join("") + "</div>";
@@ -181,7 +198,7 @@
       ? "HTTPS mit X25519MLKEM768" + (z.tls.nur_pq ? " (nur PQ)" : "") + ", Zertifikat SHA-256 " + esc(z.tls.fingerabdruck.slice(0, 16)) + "…" + (z.tls.eigenes ? "" : " (selbst erzeugt)")
       : "HTTPS über den Proxy davor";
     var h = '<details class="karte" style="margin-bottom:18px" id="d-agenten"' + (offen["d-agenten"] === false ? "" : " open") + "><summary><strong>Agenten herunterladen</strong></summary>" +
-      '<p class="muted klein">Jeder Download enthält eine eigene Einladung (7 Tage, ein Rechner). Lendr installieren und starten genügt: es findet diese Zentrale, beide weisen sich gegenseitig nach und der Rechner erscheint unten. Unter macOS die Datei Lendr-Einladung.lendr neben Lendr.app lassen oder ins Lendr-Fenster ziehen.</p>' +
+      '<p class="muted klein">Jeder Download enthält eine eigene Einladung (7 Tage, ein Rechner). Spreadr installieren und starten genügt: es findet diese Zentrale, beide weisen sich gegenseitig nach und der Rechner erscheint unten. Unter macOS die Datei Spreadr-Einladung.spreadr neben Spreadr.app lassen oder ins Spreadr-Fenster ziehen.</p>' +
       '<div class="knoepfe" style="flex-wrap:wrap">' + knoepfe + "</div>" +
       '<p class="muted klein">Identität der Zentrale: ML-DSA-65, Fingerabdruck <code>' + esc((z.fingerabdruck || "").slice(0, 16)) + "</code> · Beitritt mit X25519 + ML-KEM-768 · " + tls + "</p>";
     var e = (z.einladungen || []).slice(0, 8);
@@ -203,15 +220,15 @@
     if (gefunden.length) {
       h += "<h2>Im Netz gefunden</h2><div class=\"raster\">" + gefunden.map(function (f, i) {
         return '<div class="karte rechner"><div class="kopf"><span class="punkt warn"></span><h3>' + esc(f.name) + "</h3></div>" +
-          '<div class="muted klein">' + esc(f.adresse) + " · Lendr " + esc(f.version || "?") + "</div>" +
-          '<label for="fs' + i + '">Schlüssel aus Lendr (Einstellungen, Fernverwaltung)</label><input id="fs' + i + '" type="password" autocomplete="off">' +
+          '<div class="muted klein">' + esc(f.adresse) + " · Spreadr " + esc(f.version || "?") + "</div>" +
+          '<label for="fs' + i + '">Schlüssel aus Spreadr (Einstellungen, Fernverwaltung)</label><input id="fs' + i + '" type="password" autocomplete="off">' +
           '<div class="knoepfe"><button class="primaer klein" data-koppeln="' + i + '">Koppeln</button></div></div>';
       }).join("") + "</div>";
     }
     h += "<h2>Gekoppelt</h2>";
     var geraete = lage.geraete || [];
     if (!geraete.length) {
-      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>Am einfachsten oben Lendr herunterladen und auf dem Rechner starten. Oder in Lendr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Lendr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
+      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>Am einfachsten oben Spreadr herunterladen und auf dem Rechner starten. Oder in Spreadr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Spreadr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
     } else {
       h += '<div class="raster">' + geraete.map(rechnerKarte).join("") + "</div>";
     }
@@ -238,8 +255,8 @@
       .filter(function (v) { return !z || (z.system === "macos" ? ["Automatisch", "Metal"] : ["Automatisch", "Cuda13", "Cuda12", "Vulkan", "Cpu"]).indexOf(v[0]) >= 0; });
     var did = "d-" + g.id;
     return '<div class="karte rechner"><div class="kopf"><h3>' + esc(g.name) + "</h3>" + phase(z, g.fehler) + "</div>" +
-      '<div class="muted klein">' + esc(g.adresse) + (z ? " · " + esc({ windows: "Windows", macos: "macOS", linux: "Linux" }[z.system] || z.system) + " · Lendr " + esc(z.lendr) + (z.build ? " · " + esc(z.build) : "") : "") + "</div>" +
-      (z ? gpuListe(z.geraete) : "") + warn +
+      '<div class="muted klein">' + esc(g.adresse) + (z ? " · " + esc({ windows: "Windows", macos: "macOS", linux: "Linux" }[z.system] || z.system) + " · Spreadr " + esc(z.lendr) + (z.build ? " · " + esc(z.build) : "") : "") + "</div>" +
+      (z ? gpuListe(z.geraete) + auslastung(z.auslastung) : "") + warn +
       (z && z.verbunden && z.verbunden.length ? '<div class="klein"><span class="punkt gut"></span>' + z.verbunden.length + " Verbindung" + (z.verbunden.length > 1 ? "en" : "") + " aktiv</div>" : "") +
       '<label class="schalter"><input type="checkbox" data-verbund="' + g.id + '"' + (g.im_verbund ? " checked" : "") + "> im Verbund, wenn freigegeben</label>" +
       '<div class="knoepfe">' + (z ? '<button class="klein' + (an ? "" : " primaer") + '" data-freigabe="' + g.id + '" data-an="' + (!an) + '">' + (an ? "Freigabe beenden" : "Freigeben") + "</button>" : "") +

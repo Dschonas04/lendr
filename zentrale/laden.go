@@ -150,7 +150,7 @@ func (l *Lader) herunterladen(adresse, ziel string, abbruch chan struct{}) error
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Lendr-Zentrale")
+	req.Header.Set("User-Agent", "Spreadr-Zentrale")
 	a, err := downloadClient.Do(req)
 	if err != nil {
 		return err

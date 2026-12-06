@@ -1,4 +1,4 @@
-//! Gespeicherte Einstellungen in `<Konfigurationsordner>/Lendr/einstellungen.json`.
+//! Gespeicherte Einstellungen in `<Konfigurationsordner>/Spreadr/einstellungen.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -45,10 +45,10 @@ impl Variante {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Einstellungen {
-    /// Port, auf dem Lendr im Netz lauscht.
+    /// Port, auf dem Spreadr im Netz lauscht.
     pub port: u16,
     /// Erlaubte Gegenstellen: IP-Adressen oder Netze (z. B. `10.0.2.16, 192.168.1.0/24`).
-    /// Pflicht: ohne Eintrag gibt Lendr nichts frei.
+    /// Pflicht: ohne Eintrag gibt Spreadr nichts frei.
     pub erlaubt: String,
     /// Feste llama.cpp-Build-Nummer wie `b13019`, leer heißt neueste.
     pub build: String,
@@ -57,13 +57,13 @@ pub struct Einstellungen {
     pub geraete: String,
     /// Rechner wach halten, solange die Freigabe läuft.
     pub wach_halten: bool,
-    /// Lendr beim Anmelden starten.
+    /// Spreadr beim Anmelden starten.
     pub autostart: bool,
     /// Freigabe beim Öffnen sofort starten.
     pub sofort_freigeben: bool,
     /// Windows: als Agent schon beim Hochfahren starten, ohne Anmeldung.
     pub beim_hochfahren: bool,
-    /// Steuerung durch die Lendr-Zentrale erlauben (Port = `port + 1`).
+    /// Steuerung durch die Spreadr-Zentrale erlauben (Port = `port + 1`).
     pub fernverwaltung: bool,
     /// Geheimer Schlüssel für die Zentrale, wird nie übertragen, nur zum Signieren benutzt.
     pub schluessel: String,
@@ -99,18 +99,37 @@ impl Default for Einstellungen {
     }
 }
 
+/// Spreadr hieß bis 1.5 Lendr: Einstellungen, Kopplung und Downloads vom alten Ordner
+/// übernehmen (einmal, solange es den neuen noch nicht gibt).
+pub fn von_lendr_umziehen() {
+    for basis in [dirs::config_dir(), dirs::data_local_dir()]
+        .into_iter()
+        .flatten()
+    {
+        let (alt, neu) = (basis.join("Lendr"), basis.join("Spreadr"));
+        if alt.is_dir() && !neu.exists() && std::fs::rename(&alt, &neu).is_err() {
+            // Ordner noch in Benutzung: wenigstens die Einstellungen.
+            let _ = std::fs::create_dir_all(&neu);
+            let _ = std::fs::copy(
+                alt.join("einstellungen.json"),
+                neu.join("einstellungen.json"),
+            );
+        }
+    }
+}
+
 /// Ordner für Einstellungen.
 pub fn konfig_ordner() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("Lendr")
+        .join("Spreadr")
 }
 
 /// Ordner für heruntergeladene llama.cpp-Fassungen und das Protokoll.
 pub fn daten_ordner() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("Lendr")
+        .join("Spreadr")
 }
 
 fn datei() -> PathBuf {

@@ -1,11 +1,11 @@
-//! Kopplung mit einer Lendr-Zentrale (Lendr ist der Agent, die Zentrale der Kopf).
+//! Kopplung mit einer Spreadr-Zentrale (Spreadr ist der Agent, die Zentrale der Kopf).
 //!
-//! Lendr findet Zentralen im LAN per mDNS (`_lendr-zentrale._tcp`) oder bekommt die Adresse
+//! Spreadr findet Zentralen im LAN per mDNS (`_lendr-zentrale._tcp`) oder bekommt die Adresse
 //! von Hand. Beide Seiten tauschen X25519-Schlüssel, der gemeinsame Schlüssel für die
 //! Fernverwaltung geht nie über die Leitung. Beide zeigen einen sechsstelligen Code aus
-//! demselben Geheimnis: erst wenn er in Lendr UND in der Zentrale bestätigt ist, übernimmt
-//! Lendr den Schlüssel, trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
-//! Fernverwaltung an. Lendr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
+//! demselben Geheimnis: erst wenn er in Spreadr UND in der Zentrale bestätigt ist, übernimmt
+//! Spreadr den Schlüssel, trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
+//! Fernverwaltung an. Spreadr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
 //! offen, wenn die Zentrale ihren geschickt hat: so kann niemand dazwischen passende Codes
 //! erwürfeln. Ab 1.5.0 hybrid Post-Quantum: zu X25519 kommt ML-KEM-768, der Schlüssel hängt
 //! von beiden Geheimnissen ab.
@@ -156,7 +156,7 @@ struct AntwortStand {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent(concat!("Lendr/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Spreadr/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(8))
         .build()
 }
@@ -173,7 +173,7 @@ fn fehlertext(e: ureq::Error) -> String {
 }
 
 /// Koppelt mit der Zentrale unter `ziel`. Meldet den Stand über `melden`. `lokal` sagt, ob
-/// der Benutzer den Code in Lendr bestätigt hat (`None` = noch nicht, `Some(false)` = Abbruch).
+/// der Benutzer den Code in Spreadr bestätigt hat (`None` = noch nicht, `Some(false)` = Abbruch).
 /// Blockiert bis beide Seiten bestätigt haben, eine ablehnt oder 10 Minuten um sind.
 pub fn koppeln(
     ziel: SocketAddr,
@@ -196,7 +196,7 @@ pub fn koppeln(
     // Agent-Teil der Mitschrift: X25519 und ML-KEM zusammen.
     let mut agent_teil = eigen.as_bytes().to_vec();
     agent_teil.extend_from_slice(&ek);
-    let rechner = sysinfo::System::host_name().unwrap_or_else(|| "Lendr".into());
+    let rechner = sysinfo::System::host_name().unwrap_or_else(|| "Spreadr".into());
     let rechner: String = rechner
         .chars()
         .filter(|c| c.is_alphanumeric() || " ._-'".contains(*c))
@@ -207,7 +207,7 @@ pub fn koppeln(
     let a: AntwortAnfrage = agent()
         .post(&format!("{basis}/api/koppeln"))
         .send_json(serde_json::json!({
-            "rechner": if rechner.is_empty() { "Lendr".to_string() } else { rechner },
+            "rechner": if rechner.is_empty() { "Spreadr".to_string() } else { rechner },
             "port": e.verwaltungs_port(),
             "zusage": hex::encode(Sha256::digest(&agent_teil)),
             "version": env!("CARGO_PKG_VERSION"),

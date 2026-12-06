@@ -1,4 +1,4 @@
-//! Alles, was Lendr im Hintergrund weiterlaufen lässt: nur eine Instanz, Fenster verstecken
+//! Alles, was Spreadr im Hintergrund weiterlaufen lässt: nur eine Instanz, Fenster verstecken
 //! und wieder zeigen, Symbol im Infobereich (Windows) bzw. in der Menüleiste (macOS).
 
 use crate::dienst::Dienst;
@@ -16,7 +16,7 @@ const WEICHE: &[u8] = b"lendr-weiche\n";
 /// Vorher fragt der Agent nach einem Nachweis: HMAC mit dem Schlüssel aus den Einstellungen
 /// (nur der Benutzer kann sie lesen), damit nicht jedes lokale Programm ihn beenden kann.
 const FRAGE: &str = "lendr-weiche?";
-/// Prüft, ob am Instanz-Port wirklich ein Lendr lauscht.
+/// Prüft, ob am Instanz-Port wirklich ein Spreadr lauscht.
 const DA: &[u8] = b"lendr-da?\n";
 const JA: &[u8] = b"lendr-ja\n";
 
@@ -46,7 +46,7 @@ static KONTEXT: OnceLock<egui::Context> = OnceLock::new();
 #[cfg(windows)]
 static FENSTER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-/// Läuft schon ein Lendr, wird dessen Fenster gezeigt und `None` zurückgegeben.
+/// Läuft schon ein Spreadr, wird dessen Fenster gezeigt und `None` zurückgegeben.
 pub fn einzige_instanz() -> Option<TcpListener> {
     if let Ok(mut s) = TcpStream::connect_timeout(
         &(Ipv4Addr::LOCALHOST, INSTANZ_PORT).into(),
@@ -85,7 +85,7 @@ pub fn agent_platz() -> Option<Option<TcpListener>> {
         if let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT)) {
             return Some(Some(l));
         }
-        let lendr = TcpStream::connect_timeout(
+        let spreadr = TcpStream::connect_timeout(
             &(Ipv4Addr::LOCALHOST, INSTANZ_PORT).into(),
             Duration::from_millis(300),
         )
@@ -96,7 +96,7 @@ pub fn agent_platz() -> Option<Option<TcpListener>> {
             let mut p = [0u8; 16];
             matches!(s.read(&mut p), Ok(n) if &p[..n] == JA)
         });
-        if !lendr {
+        if !spreadr {
             return Some(None);
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -201,7 +201,7 @@ pub fn zeigen() {
     }
 }
 
-/// Fenster weg, Lendr läuft weiter.
+/// Fenster weg, Spreadr läuft weiter.
 pub fn verstecken(ctx: &egui::Context) {
     if cfg!(windows) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -229,9 +229,9 @@ impl Symbol {
         use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
         use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-        let oeffnen = MenuItem::new("Lendr öffnen", true, None);
+        let oeffnen = MenuItem::new("Spreadr öffnen", true, None);
         let freigabe = CheckMenuItem::new("Grafikkarte freigegeben", true, false, None);
-        let beenden = MenuItem::new("Lendr beenden", true, None);
+        let beenden = MenuItem::new("Spreadr beenden", true, None);
         let menue = Menu::new();
         menue
             .append_items(&[
@@ -251,7 +251,7 @@ impl Symbol {
         };
         let symbol = TrayIconBuilder::new()
             .with_menu(Box::new(menue))
-            .with_tooltip("Lendr")
+            .with_tooltip("Spreadr")
             .with_icon(tray_icon::Icon::from_rgba(px, w, h).ok()?)
             .with_icon_as_template(cfg!(target_os = "macos"))
             .with_menu_on_left_click(cfg!(target_os = "macos"))

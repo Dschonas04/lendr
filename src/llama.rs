@@ -35,7 +35,7 @@ pub trait Fortschritt {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent(concat!("Lendr/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Spreadr/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(std::time::Duration::from_secs(15))
         .build()
 }

@@ -1,9 +1,9 @@
-//! Schaut einmal beim Start, ob es auf GitHub eine neuere Lendr-Version gibt.
+//! Schaut einmal beim Start, ob es auf GitHub eine neuere Spreadr-Version gibt.
 
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
-const NEUESTE: &str = "https://api.github.com/repos/Dschonas04/lendr/releases/latest";
+const NEUESTE: &str = "https://api.github.com/repos/Dschonas04/spreadr/releases/latest";
 
 #[derive(Clone, Debug)]
 pub struct Neuer {
@@ -32,7 +32,7 @@ pub fn neuer_als(kandidat: &str, aktuell: &str) -> bool {
 pub fn pruefen(ziel: Arc<Mutex<Option<Neuer>>>) {
     std::thread::spawn(move || {
         let agent = ureq::AgentBuilder::new()
-            .user_agent(concat!("Lendr/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Spreadr/", env!("CARGO_PKG_VERSION")))
             .timeout(std::time::Duration::from_secs(15))
             .build();
         let Ok(antwort) = agent.get(NEUESTE).call() else {

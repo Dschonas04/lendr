@@ -1,4 +1,4 @@
 target/
 *.tmp
-packaging/windows/Lendr-Setup.exe
-zentrale/lendr-zentrale
+packaging/windows/Spreadr-Setup.exe
+zentrale/spreadr-zentrale

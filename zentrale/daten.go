@@ -12,7 +12,7 @@ import (
 	"sync"
 )
 
-// Geraet ist ein gekoppelter Lendr-Rechner.
+// Geraet ist ein gekoppelter Spreadr-Rechner.
 type Geraet struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -23,7 +23,7 @@ type Geraet struct {
 	ImVerbund bool `json:"im_verbund"`
 }
 
-// Modell läuft im Verbund, also über die Server-Grafikkarten und die Lendr-Rechner.
+// Modell läuft im Verbund, also über die Server-Grafikkarten und die Spreadr-Rechner.
 type Modell struct {
 	Name    string `json:"name"`
 	Datei   string `json:"datei"`

@@ -1,4 +1,4 @@
-module github.com/Dschonas04/lendr/zentrale
+module github.com/Dschonas04/spreadr/zentrale
 
 go 1.27.4
 

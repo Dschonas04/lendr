@@ -154,7 +154,7 @@ func (z *zertifikate) erzeugen() error {
 	host, _ := os.Hostname()
 	v := &x509.Certificate{
 		SerialNumber:          nr,
-		Subject:               pkix.Name{CommonName: "Lendr-Zentrale " + host, Organization: []string{"Lendr"}},
+		Subject:               pkix.Name{CommonName: "Spreadr-Zentrale " + host, Organization: []string{"Spreadr"}},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(397 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

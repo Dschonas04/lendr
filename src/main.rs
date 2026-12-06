@@ -1,18 +1,19 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! Lendr leiht die Grafikkarte dieses Rechners an einen llama.cpp-Server im Netz.
+//! Spreadr leiht die Grafikkarte dieses Rechners an einen llama.cpp-Server im Netz.
 //!
 //! Aufruf:
-//!   lendr                  Fenster öffnen
-//!   lendr --hintergrund    ohne Fenster im Infobereich starten und freigeben (Autostart)
-//!   lendr --ohne-fenster   nur freigeben, Ausgabe auf der Konsole (z. B. per SSH)
-//!   lendr --agent          wie --ohne-fenster, aber räumt das Feld, sobald das Fenster
+//!   spreadr                  Fenster öffnen
+//!   spreadr --hintergrund    ohne Fenster im Infobereich starten und freigeben (Autostart)
+//!   spreadr --ohne-fenster   nur freigeben, Ausgabe auf der Konsole (z. B. per SSH)
+//!   spreadr --agent          wie --ohne-fenster, aber räumt das Feld, sobald das Fenster
 //!                          geöffnet wird (Start beim Hochfahren über die Aufgabenplanung)
-//!   lendr --hochfahren an|aus <benutzer>   Aufgabe dafür einrichten (als Administrator)
-//!   lendr --koppeln <adr>  mit einer Lendr-Zentrale koppeln (Code dort bestätigen)
-//!   lendr --einladung <datei>  Einladung aus einem Zentrale-Download übernehmen und beitreten
-//!   lendr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
+//!   spreadr --hochfahren an|aus <benutzer>   Aufgabe dafür einrichten (als Administrator)
+//!   spreadr --koppeln <adr>  mit einer Spreadr-Zentrale koppeln (Code dort bestätigen)
+//!   spreadr --einladung <datei>  Einladung aus einem Zentrale-Download übernehmen und beitreten
+//!   spreadr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
 
 mod aktualisierung;
+mod auslastung;
 mod autostart;
 mod beitritt;
 mod dienst;
@@ -27,10 +28,10 @@ mod zugang;
 
 use std::sync::Arc;
 
-pub const LOGO_PNG: &[u8] = include_bytes!("../assets/lendr.png");
+pub const LOGO_PNG: &[u8] = include_bytes!("../assets/spreadr.png");
 /// Nur das Symbol, weiß auf durchsichtig (Menüleiste unter macOS).
 #[allow(dead_code)]
-pub const SYMBOL_PNG: &[u8] = include_bytes!("../assets/lendr-symbol.png");
+pub const SYMBOL_PNG: &[u8] = include_bytes!("../assets/spreadr-symbol.png");
 
 /// Bild als RGBA-Pixel in der gewünschten Größe.
 pub fn bild_rgba(png: &[u8], groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
@@ -48,7 +49,7 @@ pub fn logo_rgba(groesse: u32) -> Option<(u32, u32, Vec<u8>)> {
     bild_rgba(LOGO_PNG, groesse)
 }
 
-/// Unter Windows alle Kindprozesse an Lendr binden: endet Lendr (auch durch Absturz oder
+/// Unter Windows alle Kindprozesse an Spreadr binden: endet Spreadr (auch durch Absturz oder
 /// Abmeldung), beendet Windows den RPC-Dienst mit.
 #[cfg(windows)]
 fn kinder_binden() {
@@ -112,7 +113,7 @@ fn ohne_fenster(agent: bool) {
     dienst::log(
         &zustand,
         format!(
-            "Lendr {} ohne Fenster, Port {}",
+            "Spreadr {} ohne Fenster, Port {}",
             env!("CARGO_PKG_VERSION"),
             e.port
         ),
@@ -152,6 +153,10 @@ fn main() {
             dienst::waechter(pid);
         }
         return;
+    }
+    einstellungen::von_lendr_umziehen();
+    if autostart::alte_entfernen() && einstellungen::Einstellungen::laden().autostart {
+        let _ = autostart::setzen(true);
     }
     if args.iter().any(|a| a == "--ohne-fenster") {
         ohne_fenster(false);
@@ -243,7 +248,7 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--version") {
-        println!("Lendr {}", env!("CARGO_PKG_VERSION"));
+        println!("Spreadr {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     let bild = args
@@ -280,8 +285,8 @@ fn main() {
     // Autostart unter Windows: gleich ins Symbol im Infobereich, ohne Fenster.
     let versteckt = autostart::ist_hintergrund_start() && cfg!(windows);
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("Lendr")
-        .with_app_id("io.github.dschonas04.lendr")
+        .with_title("Spreadr")
+        .with_app_id("io.github.dschonas04.spreadr")
         .with_inner_size([860.0, 620.0])
         .with_min_inner_size([640.0, 460.0])
         .with_visible(!versteckt);
@@ -297,7 +302,7 @@ fn main() {
         ..Default::default()
     };
     let _ = eframe::run_native(
-        "Lendr",
+        "Spreadr",
         optionen,
         Box::new(move |cc| {
             hintergrund::einrichten(cc);

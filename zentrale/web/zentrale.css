@@ -22,3 +22,6 @@ details.einstellen summary { cursor: pointer; font-size: 13px; color: var(--mute
 .abschnitt-kopf h2 { margin: 0; flex: 1; }
 #meldung.gut, #meldung.schlecht { position: sticky; top: 8px; z-index: 20; }
 .kopplungscode { font-size: 28px; font-weight: 700; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.auslastung { margin: 8px 0 4px; }
+.auslastung .last { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.auslastung .balken { margin: 3px 0 0; height: 6px; }

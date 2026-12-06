@@ -2,7 +2,7 @@
 //! LaunchAgent. Beides ohne Administratorrechte und jederzeit in der App abschaltbar.
 //!
 //! Unter Windows zusätzlich „schon beim Hochfahren“: eine Aufgabe der Aufgabenplanung startet
-//! Lendr als Agent ohne Fenster, auch wenn sich niemand anmeldet (und nach dem Abmelden
+//! Spreadr als Agent ohne Fenster, auch wenn sich niemand anmeldet (und nach dem Abmelden
 //! wieder). Meldet sich jemand an, macht der Agent dem Fenster Platz. Einrichten braucht
 //! einmal Administratorrechte (Windows fragt nach).
 
@@ -20,10 +20,10 @@ pub fn setzen(an: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if an {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        run.set_value("Lendr", &format!("\"{}\" {SCHALTER}", exe.display()))
+        run.set_value("Spreadr", &format!("\"{}\" {SCHALTER}", exe.display()))
             .map_err(|e| e.to_string())
     } else {
-        match run.delete_value("Lendr") {
+        match run.delete_value("Spreadr") {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         }
@@ -34,7 +34,7 @@ pub fn setzen(an: bool) -> Result<(), String> {
 pub fn setzen(an: bool) -> Result<(), String> {
     let datei = dirs::home_dir()
         .ok_or("Kein Benutzerordner")?
-        .join("Library/LaunchAgents/io.github.dschonas04.lendr.plist");
+        .join("Library/LaunchAgents/io.github.dschonas04.spreadr.plist");
     if !an {
         let _ = std::fs::remove_file(&datei);
         return Ok(());
@@ -45,7 +45,7 @@ pub fn setzen(an: bool) -> Result<(), String> {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>io.github.dschonas04.lendr</string>
+  <key>Label</key><string>io.github.dschonas04.spreadr</string>
   <key>ProgramArguments</key>
   <array><string>{}</string><string>{SCHALTER}</string></array>
   <key>RunAtLoad</key><true/>
@@ -63,7 +63,7 @@ pub fn setzen(an: bool) -> Result<(), String> {
 pub fn setzen(an: bool) -> Result<(), String> {
     let datei = dirs::config_dir()
         .ok_or("Kein Konfigurationsordner")?
-        .join("autostart/lendr.desktop");
+        .join("autostart/spreadr.desktop");
     if !an {
         let _ = std::fs::remove_file(&datei);
         return Ok(());
@@ -73,7 +73,7 @@ pub fn setzen(an: bool) -> Result<(), String> {
     std::fs::write(
         &datei,
         format!(
-            "[Desktop Entry]\nType=Application\nName=Lendr\nExec=\"{}\" {SCHALTER}\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=Spreadr\nExec=\"{}\" {SCHALTER}\nX-GNOME-Autostart-enabled=true\n",
             exe.display()
         ),
     )
@@ -92,7 +92,7 @@ pub fn ist_hintergrund_start() -> bool {
 /// Schalter für den Agenten, den die Aufgabenplanung startet.
 pub const AGENT: &str = "--agent";
 #[cfg(windows)]
-const AUFGABE: &str = "Lendr-Agent";
+const AUFGABE: &str = "Spreadr-Agent";
 
 /// Richtet die Aufgabe ein oder entfernt sie. Muss mit Administratorrechten laufen.
 #[cfg(windows)]
@@ -120,7 +120,7 @@ $ab.Enabled = $true
 $ab.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-Winlogon''] and EventID=7002]]</Select></Query></QueryList>'
 $p = New-ScheduledTaskPrincipal -UserId '{benutzer}' -LogonType S4U -RunLevel Limited
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName '{AUFGABE}' -Description 'Lendr: Grafikkarte ohne Anmeldung freigeben' -Action $a -Trigger $start,$ab -Principal $p -Settings $s -Force | Out-Null
+Register-ScheduledTask -TaskName '{AUFGABE}' -Description 'Spreadr: Grafikkarte ohne Anmeldung freigeben' -Action $a -Trigger $start,$ab -Principal $p -Settings $s -Force | Out-Null
 # Der Benutzer darf die Aufgabe selbst starten (der Installer macht das nach einem Update).
 $sid = (New-Object System.Security.Principal.NTAccount('{benutzer}')).Translate([System.Security.Principal.SecurityIdentifier]).Value
 $dienst = New-Object -ComObject Schedule.Service; $dienst.Connect()
@@ -180,7 +180,7 @@ pub fn eigener_benutzer() -> Result<String, String> {
     }
 }
 
-/// Aus der App: startet Lendr mit Administratorrechten (Windows fragt nach), das die
+/// Aus der App: startet Spreadr mit Administratorrechten (Windows fragt nach), das die
 /// Aufgabe einrichtet, und wartet auf das Ergebnis.
 #[cfg(windows)]
 pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
@@ -207,7 +207,7 @@ pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
 }
 
 /// Linux: systemd-Benutzerdienst mit „linger“, läuft also ab dem Hochfahren ohne Anmeldung.
-/// Die Programmdatei wird dazu nach ~/.local/bin/lendr kopiert. Braucht kein root.
+/// Die Programmdatei wird dazu nach ~/.local/bin/spreadr kopiert. Braucht kein root.
 #[cfg(target_os = "linux")]
 pub fn hochfahren_einrichten(an: bool, _benutzer: &str) -> Result<(), String> {
     let lauf = |args: &[&str]| -> Result<(), String> {
@@ -223,21 +223,21 @@ pub fn hochfahren_einrichten(an: bool, _benutzer: &str) -> Result<(), String> {
     };
     let unit = dirs::config_dir()
         .ok_or("Kein Konfigurationsordner")?
-        .join("systemd/user/lendr-agent.service");
+        .join("systemd/user/spreadr-agent.service");
     if !an {
         let _ = lauf(&[
             "systemctl",
             "--user",
             "disable",
             "--now",
-            "lendr-agent.service",
+            "spreadr-agent.service",
         ]);
         let _ = std::fs::remove_file(&unit);
         return Ok(());
     }
     let ziel = dirs::home_dir()
         .ok_or("Kein Benutzerordner")?
-        .join(".local/bin/lendr");
+        .join(".local/bin/spreadr");
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     if exe != ziel {
         std::fs::create_dir_all(ziel.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -249,7 +249,7 @@ pub fn hochfahren_einrichten(an: bool, _benutzer: &str) -> Result<(), String> {
     std::fs::write(
         &unit,
         format!(
-            "[Unit]\nDescription=Lendr-Agent (Grafikkarte für die Lendr-Zentrale)\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" {AGENT}\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
+            "[Unit]\nDescription=Spreadr-Agent (Grafikkarte für die Spreadr-Zentrale)\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" {AGENT}\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
             ziel.display()
         ),
     )
@@ -260,7 +260,7 @@ pub fn hochfahren_einrichten(an: bool, _benutzer: &str) -> Result<(), String> {
         "--user",
         "enable",
         "--now",
-        "lendr-agent.service",
+        "spreadr-agent.service",
     ])?;
     // Ohne linger läuft der Benutzerdienst erst nach dem Anmelden.
     let _ = lauf(&["loginctl", "enable-linger"]);
@@ -280,4 +280,48 @@ pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn hochfahren_setzen(_an: bool) -> Result<(), String> {
     Err("Start beim Hochfahren gibt es nur unter Windows und Linux".into())
+}
+
+/// Autostart und Agent-Dienst von Lendr (so hieß Spreadr bis 1.5) entfernen. `true`, wenn
+/// es einen alten Autostart gab; der Dienst beim Hochfahren wird gleich neu eingerichtet.
+pub fn alte_entfernen() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS};
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                KEY_ALL_ACCESS,
+            )
+            .and_then(|run| run.delete_value("Lendr"))
+            .is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Some(h) = dirs::home_dir() else {
+            return false;
+        };
+        std::fs::remove_file(h.join("Library/LaunchAgents/io.github.dschonas04.lendr.plist"))
+            .is_ok()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let (Some(k), Some(h)) = (dirs::config_dir(), dirs::home_dir()) else {
+            return false;
+        };
+        let alt = std::fs::remove_file(k.join("autostart/lendr.desktop")).is_ok();
+        let dienst = k.join("systemd/user/lendr-agent.service");
+        if dienst.exists() {
+            let _ = std::process::Command::new("systemctl")
+                .args(["--user", "disable", "--now", "lendr-agent.service"])
+                .status();
+            let _ = std::fs::remove_file(&dienst);
+            let _ = std::fs::remove_file(h.join(".local/bin/lendr"));
+            let _ = hochfahren_einrichten(true, "");
+        }
+        alt
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    false
 }

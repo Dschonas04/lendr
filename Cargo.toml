@@ -1,10 +1,10 @@
 [package]
-name = "lendr"
-version = "1.5.3"
+name = "spreadr"
+version = "2.0.0"
 edition = "2024"
 description = "Leiht die Grafikkarte dieses Rechners per llama.cpp-RPC an einen Sprachmodell-Server im Netz"
 license = "MIT"
-repository = "https://github.com/Dschonas04/lendr"
+repository = "https://github.com/Dschonas04/spreadr"
 publish = false
 
 [dependencies]
