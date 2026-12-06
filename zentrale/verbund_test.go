@@ -84,7 +84,7 @@ func TestIniExtra(t *testing.T) {
 	if !strings.Contains(txt, "b = 2\noverride-kv = a=int:1\n") {
 		t.Fatal(txt)
 	}
-	if extraPruefen(map[string]string{"rpc": "x"}) == nil || extraPruefen(map[string]string{"a": "1\n[b]"}) == nil || extraPruefen(map[string]string{"override-kv": "x=int:1"}) != nil {
+	if extraPruefen(map[string]string{"rpc": "x"}) == nil || extraPruefen(map[string]string{"temp": "1\n[b]"}) == nil || extraPruefen(map[string]string{"log-file": "x"}) == nil || extraPruefen(map[string]string{"override-kv": "x=int:1"}) != nil {
 		t.Fatal("extraPruefen")
 	}
 }

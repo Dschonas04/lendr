@@ -1,5 +1,10 @@
 # Änderungen
 
+## 2.0.2
+
+- Zentrale: weitere Modell-Einstellungen nur noch aus einer festen Liste (Stichproben-, Speicher- und
+  Tokenwerte wie override-kv), keine Pfade oder Adressen.
+
 ## 2.0.1
 
 - Zentrale: je Modell weitere llama-server-Einstellungen (`extra`, im Formular „Weitere

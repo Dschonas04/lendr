@@ -525,19 +525,27 @@ func (z *Zentrale) ladenStarten(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-var extraSchluessel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+// Erlaubte weitere llama-server-Einstellungen je Modell: nur Stichproben- und Speicherwerte,
+// keine Pfade, Adressen oder Dateien (Liste statt Verbote, damit kein Alias durchrutscht).
+var extraErlaubt = map[string]bool{
+	"override-kv": true, "temp": true, "top-k": true, "top-p": true, "min-p": true,
+	"repeat-penalty": true, "presence-penalty": true, "frequency-penalty": true,
+	"reasoning": true, "reasoning-budget": true, "jinja": true, "parallel": true,
+	"n-gpu-layers": true, "n-cpu-moe": true, "cache-type-k": true, "cache-type-v": true,
+	"flash-attn": true, "batch-size": true, "ubatch-size": true, "threads": true,
+	"split-mode": true, "tensor-split": true, "cache-ram": true, "mmproj-offload": true,
+}
 
-// extraPruefen: weitere llama-server-Einstellungen, ohne die von der Zentrale gesetzten und
-// ohne Zeilenumbrüche (sonst ließen sich beliebige Abschnitte in verbund.ini schreiben).
+// extraPruefen: nur erlaubte Schlüssel, Werte ohne Zeilenumbrüche, Klammern oder Pfade.
 func extraPruefen(extra map[string]string) error {
 	if len(extra) > 32 {
 		return errors.New("zu viele weitere Einstellungen")
 	}
 	for k, v := range extra {
-		if !extraSchluessel.MatchString(k) || k == "model" || k == "rpc" || k == "ctx-size" || k == "models-preset" {
+		if !extraErlaubt[k] {
 			return fmt.Errorf("Einstellung %q nicht erlaubt", k)
 		}
-		if len(v) > 512 || strings.ContainsAny(v, "\r\n[]") {
+		if len(v) > 512 || strings.ContainsAny(v, "\r\n[]/\\") {
 			return fmt.Errorf("Wert für %q ungültig", k)
 		}
 	}
