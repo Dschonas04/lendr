@@ -5,9 +5,11 @@ package main
 // hängt sie beim Start an seine modelle.ini an. Danach wird er neu gestartet.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -147,6 +149,10 @@ type ServerModell struct {
 	Status  string `json:"status"`
 	RPC     string `json:"rpc"`
 	Verbund bool   `json:"verbund"`
+	Datei   string `json:"datei,omitempty"`
+	Kontext int    `json:"kontext,omitempty"`
+	// Ruhe: Sekunden ohne Anfrage, bis das Modell schläft und den Grafikspeicher freigibt (0 = nie).
+	Ruhe int `json:"ruhe,omitempty"`
 }
 
 // ModellDatei ist eine GGUF-Datei im Modellordner.
@@ -181,8 +187,19 @@ func (z *Zentrale) serverAbfragen() {
 			for _, m := range roh.Data {
 				sm := ServerModell{ID: m.ID, Status: m.Status.Value, Verbund: verbund[m.ID]}
 				for i, x := range m.Status.Args {
-					if x == "--rpc" && i+1 < len(m.Status.Args) {
-						sm.RPC = m.Status.Args[i+1]
+					if i+1 >= len(m.Status.Args) {
+						break
+					}
+					wert := m.Status.Args[i+1]
+					switch x {
+					case "--rpc":
+						sm.RPC = wert
+					case "--model":
+						sm.Datei = wert
+					case "--ctx-size":
+						sm.Kontext, _ = strconv.Atoi(wert)
+					case "--sleep-idle-seconds":
+						sm.Ruhe, _ = strconv.Atoi(wert)
 					}
 				}
 				s.Modelle = append(s.Modelle, sm)
@@ -261,4 +278,27 @@ func rpcProtokollLesen(kopf string) string {
 		return string(m[1])
 	}
 	return wert("RPC_PROTO_MAJOR_VERSION") + "." + wert("RPC_PROTO_MINOR_VERSION") + "." + wert("RPC_PROTO_PATCH_VERSION")
+}
+
+// modellEntladen bittet den Router, ein Modell sofort zu entladen (die nächste Anfrage lädt es wieder).
+func (z *Zentrale) modellEntladen(name string) error {
+	z.serverMu.RLock()
+	s := z.serverLage
+	z.serverMu.RUnlock()
+	if s == nil || !slices.ContainsFunc(s.Modelle, func(m ServerModell) bool { return m.ID == name }) {
+		return fmt.Errorf("Modell %q kennt der Server nicht", name)
+	}
+	koerper, _ := json.Marshal(map[string]string{"model": name})
+	a, err := serverClient.Post(z.cfg.LlamaURL+"/models/unload", "application/json", bytes.NewReader(koerper))
+	if err != nil {
+		return fmt.Errorf("llama-server nicht erreichbar: %w", err)
+	}
+	defer a.Body.Close()
+	if a.StatusCode != http.StatusOK {
+		t, _ := io.ReadAll(io.LimitReader(a.Body, 300))
+		return fmt.Errorf("llama-server: %s", strings.TrimSpace(string(t)))
+	}
+	z.melden("Modell " + name + " entladen")
+	z.serverAbfragen()
+	return nil
 }

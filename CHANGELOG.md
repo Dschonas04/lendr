@@ -1,5 +1,16 @@
 # Änderungen
 
+## 2.1.0
+
+Zentrale:
+- Neue Übersicht: was gerade geladen ist oder schläft, Grafikspeicher, Rechner kompakt; Technik zum Aufklappen.
+- Modelle: eine Tabelle für alle Modelle des Servers und des Verbunds mit Live-Status (geladen, schläft, aus) und Knopf „Entladen“.
+- Zeigt die Ruhezeit des llama-servers (`sleep-idle-seconds`), nach der ein Modell den Grafikspeicher freigibt.
+- Rechner: Karten zuerst und breiter, Download und Kopplung von Hand eingeklappt, kein Doppeleintrag mehr für Rechner, die sich über mehrere Adressen melden; Namen ohne `.fritz.box`.
+
+Spreadr:
+- Seite Freigabe aufgeräumt: Verbindung in der Freigabe-Karte, Auslastung mit Grafikkarten statt eigener Liste, Server-Angaben bei Zentrale eingeklappt.
+
 ## 2.0.4
 
 - Auslastung im Fenster als eigene Balken: Beschriftung links, Wert rechts, sichtbare Spur.

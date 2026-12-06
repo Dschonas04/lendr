@@ -68,9 +68,9 @@
     }
     var h = '<div class="auslastung">';
     (a.grafik || []).forEach(function (g) {
-      h += zeile(g.name + " Speicher", g.belegt_mib / Math.max(1, g.gesamt_mib), gb(g.belegt_mib) + " von " + gb(g.gesamt_mib) + (g.last != null ? " · Last " + g.last + " %" : ""));
+      h += zeile(g.name.replace(/^(NVIDIA )?GeForce /, ""), g.belegt_mib / Math.max(1, g.gesamt_mib), gb(g.belegt_mib) + " / " + gb(g.gesamt_mib) + (g.last != null ? " · " + g.last + " %" : ""));
     });
-    h += zeile("Arbeitsspeicher", a.ram_belegt_mib / Math.max(1, a.ram_gesamt_mib), gb(a.ram_belegt_mib) + " von " + gb(a.ram_gesamt_mib));
+    h += zeile("Arbeitsspeicher", a.ram_belegt_mib / Math.max(1, a.ram_gesamt_mib), gb(a.ram_belegt_mib) + " / " + gb(a.ram_gesamt_mib));
     h += zeile("Prozessor", a.cpu / 100, Math.round(a.cpu) + " %");
     return h + "</div>";
   }
@@ -87,7 +87,7 @@
       var dabei = geplant.some(function (a) { return a.indexOf(g.adresse + ":") === 0; });
       if (!dabei) return;
       z.geraete.forEach(function (x) {
-        teile.push({ name: x.beschreibung.replace(/\s*\(.*\)$/, "").replace("NVIDIA GeForce ", ""), mib: x.frei_mib || x.gesamt_mib || 0, wo: g.name });
+        teile.push({ name: x.beschreibung.replace(/\s*\(.*\)$/, "").replace("NVIDIA GeForce ", ""), mib: x.frei_mib || x.gesamt_mib || 0, wo: kurzName(g.name) });
       });
     });
     return teile;
@@ -109,64 +109,119 @@
   }
 
   // ---- Seiten ----
+  function kurzName(n) { return String(n || "").replace(/\.(fritz\.box|local|lan|home)$/i, ""); }
+  function dauer(sek) {
+    if (!sek) return "nie";
+    return sek % 60 === 0 ? (sek / 60) + " min" : sek + " s";
+  }
+  // Status eines Server-Modells als Pille.
+  function modellStatus(st) {
+    var m = {
+      loaded: ["gut", "geladen", "belegt gerade Grafikspeicher"],
+      loading: ["warn", "lädt …", "wird gerade geladen"],
+      sleeping: ["info", "schläft", "Grafikspeicher frei, wacht bei der nächsten Anfrage auf"],
+      unloaded: ["", "aus", "lädt bei der nächsten Anfrage"]
+    }[st] || ["", st || "?", ""];
+    return '<span class="pille ' + m[0] + '" title="' + esc(m[2]) + '">' + (m[0] ? '<span class="punkt ' + m[0] + '"></span>' : "") + esc(m[1]) + "</span>";
+  }
+  function serverModelle() { return ((lage.server || {}).modelle || []); }
+  function ruheZeit() {
+    var r = serverModelle().map(function (m) { return m.ruhe || 0; }).filter(Boolean);
+    return r.length ? Math.max.apply(null, r) : 0;
+  }
+  function dateiGroesse(pfad) {
+    var d = ((lage.server || {}).dateien || []).filter(function (x) { return x.pfad === pfad; })[0];
+    return d ? d.bytes : 0;
+  }
+  function entladenKnopf(m) {
+    return m.status === "loaded" || m.status === "sleeping"
+      ? '<button class="klein" data-entladen="' + esc(m.id) + '" title="Sofort aus dem Speicher nehmen">Entladen</button>' : "";
+  }
+
   function seiteVerbund() {
     var s = lage.server || {}, geraete = lage.geraete || [];
     var frei = geraete.filter(function (g) { return g.zustand && g.zustand.phase === "laeuft"; }).length;
     var teile = speicherTeile();
     var summe = teile.reduce(function (a, t) { return a + t.mib; }, 0);
-    var geladen = (s.modelle || []).filter(function (m) { return m.status === "loaded"; }).map(function (m) { return m.id; });
+    var aktiv = serverModelle().filter(function (m) { return m.status !== "unloaded"; });
+    var geladen = aktiv.filter(function (m) { return m.status === "loaded"; });
     var gleich = JSON.stringify(lage.geplant || []) === JSON.stringify(lage.angewendet || []);
+    var ruhe = ruheZeit();
 
-    var h = '<div class="leiste"><h1>Verbund</h1></div>';
+    var h = '<div class="leiste"><h1>Übersicht</h1></div>';
     if ((lage.anfragen || []).length) h += '<div class="hinweis">' + lage.anfragen.length + ' Rechner möchte' + (lage.anfragen.length > 1 ? "n" : "") + ' sich koppeln. <a href="#rechner">Zu den Rechnern</a></div>';
+    if (!s.erreichbar) h += '<div class="fehler">llama-server ist nicht erreichbar.</div>';
+    if (!gleich && !lage.automatisch) h += '<div class="hinweis">Die Rechner haben sich geändert. <button class="klein primaer" id="anwenden">Jetzt übernehmen</button> <span class="muted klein">llama-server startet dafür kurz neu.</span></div>';
+
     h += '<div class="zahlen">' +
+      '<div class="zahl"><strong>' + geladen.length + '</strong><span>Modell' + (geladen.length === 1 ? "" : "e") + " geladen" + (aktiv.length > geladen.length ? ", " + (aktiv.length - geladen.length) + " schläft" + (aktiv.length - geladen.length > 1 ? "en" : "") : "") + "</span></div>" +
       '<div class="zahl"><strong>' + gb(summe) + "</strong><span>Grafikspeicher im Verbund</span></div>" +
       '<div class="zahl"><strong>' + frei + " / " + geraete.length + "</strong><span>Rechner freigegeben</span></div>" +
-      '<div class="zahl"><strong>' + (lage.modelle || []).length + "</strong><span>Modelle im Verbund</span></div>" +
-      '<div class="zahl' + (s.erreichbar ? "" : " schlecht") + '"><strong>' + (s.erreichbar ? geladen.length : "aus") + "</strong><span>" + (s.erreichbar ? "Modelle geladen" : "llama-server nicht erreichbar") + "</span></div>" +
+      '<div class="zahl"><strong>' + dauer(ruhe) + "</strong><span>bis ein Modell schläft</span></div>" +
       "</div>";
 
-    h += '<div class="karte"><h2>Grafikkarten</h2>' + speicherBalken(teile) +
-      '<p class="muted klein">Bei den Rechnern zählt der gerade freie Speicher. Der Server verteilt die Schichten eines Verbund-Modells danach.</p></div>';
-
-    h += '<div class="abschnitt-kopf"><h2>llama-server</h2>' +
-      '<label class="schalter"><input type="checkbox" id="automatisch"' + (lage.automatisch ? " checked" : "") + "> automatisch anpassen</label>" +
-      '<button class="klein' + (gleich ? "" : " primaer") + '" id="anwenden">Jetzt übernehmen</button></div>';
-    h += '<div class="karte">';
-    h += '<label>Läuft mit</label><div class="code-zeile">' + ((lage.angewendet || []).length ? "--rpc " + esc(lage.angewendet.join(",")) : "nur den Server-Grafikkarten") + "</div>";
-    if (!gleich) {
-      h += '<label>Bereit</label><div class="code-zeile">' + ((lage.geplant || []).length ? "--rpc " + esc(lage.geplant.join(",")) : "nur den Server-Grafikkarten") + "</div>" +
-        '<p class="muted klein">' + (lage.automatisch ? "Wird übernommen, wenn das 20 Sekunden so bleibt." : "Mit „Jetzt übernehmen“ startet llama-server neu.") + "</p>";
-    }
-    h += '<p class="muted klein">Gilt nur für die Modelle im Verbund. Die übrigen Modelle des Servers laufen weiter nur auf seinen eigenen Karten. Build ' +
-      esc(s.build || "?") + ", RPC-Protokoll " + esc(s.rpc_protokoll || "?") + ".</p></div>";
-
-    h += '<h2>Modelle im Verbund</h2>';
-    if (!(lage.modelle || []).length) {
-      h += '<div class="leer"><strong>Noch kein Modell im Verbund</strong>Unter Modelle eine GGUF-Datei laden und in den Verbund nehmen.<br><a class="knopf" href="#modelle">Zu den Modellen</a></div>';
+    h += '<div class="abschnitt-kopf"><h2>Gerade aktiv</h2><a class="klein" href="#modelle">Alle Modelle</a></div>';
+    if (!aktiv.length) {
+      h += '<div class="karte leise"><span class="muted">Kein Modell im Speicher. Die nächste Anfrage lädt das gewünschte Modell von selbst.</span></div>';
     } else {
-      h += modellTabelle();
+      h += '<div class="liste">' + aktiv.map(function (m) {
+        return '<div class="listenzeile"><div class="haupt"><strong>' + esc(m.id) + '</strong><span class="muted klein">' +
+          (m.verbund ? "Verbund" : "Server") + (m.kontext ? " · " + m.kontext.toLocaleString("de-DE") + " Token" : "") + "</span></div>" +
+          modellStatus(m.status) + entladenKnopf(m) + "</div>";
+      }).join("") + "</div>";
+      if (ruhe) h += '<p class="muted klein">Nach ' + dauer(ruhe) + " ohne Anfrage gibt ein Modell den Grafikspeicher von selbst frei.</p>";
     }
+
+    h += '<div class="abschnitt-kopf"><h2>Grafikspeicher</h2></div><div class="karte">' + speicherBalken(teile) +
+      '<p class="muted klein">Bei den Rechnern zählt der gerade freie Speicher. Verbund-Modelle verteilen ihre Schichten danach.</p></div>';
+
+    h += '<div class="abschnitt-kopf"><h2>Rechner</h2><a class="klein" href="#rechner">Verwalten</a></div>';
+    if (!geraete.length) {
+      h += '<div class="karte leise"><span class="muted">Noch kein Rechner gekoppelt.</span> <a href="#rechner">Spreadr herunterladen</a></div>';
+    } else {
+      h += '<div class="liste">' + geraete.map(function (g) {
+        var z = g.zustand, a = z && z.auslastung, gr = a && a.grafik && a.grafik[0];
+        var mini = gr ? '<div class="mini"><div class="balken"><span class="s0" style="width:' + Math.round(100 * gr.belegt_mib / Math.max(1, gr.gesamt_mib)) + '%"></span></div><span class="muted klein">' + gb(gr.belegt_mib) + " / " + gb(gr.gesamt_mib) + "</span></div>" : "";
+        return '<div class="listenzeile"><div class="haupt"><strong>' + esc(kurzName(g.name)) + '</strong><span class="muted klein">' +
+          esc(gr ? gr.name.replace(/^NVIDIA /, "") : (z && z.geraete && z.geraete[0] ? z.geraete[0].beschreibung : g.adresse)) + (g.im_verbund ? " · im Verbund" : "") + "</span></div>" + mini + phase(z, g.fehler) + "</div>";
+      }).join("") + "</div>";
+    }
+
+    h += '<details class="karte technik" id="d-technik"' + (offen["d-technik"] ? " open" : "") + '><summary><strong>Technik</strong> <span class="muted klein">llama-server ' + esc(s.build || "?") + "</span></summary>" +
+      '<div class="knoepfe" style="margin:12px 0"><label class="schalter"><input type="checkbox" id="automatisch"' + (lage.automatisch ? " checked" : "") + "> Rechner automatisch übernehmen</label>" +
+      (gleich ? "" : '<button class="klein primaer" id="anwenden">Jetzt übernehmen</button>') + "</div>" +
+      '<label>Verbund-Modelle laufen mit</label><div class="code-zeile">' + ((lage.angewendet || []).length ? "--rpc " + esc(lage.angewendet.join(",")) : "nur den Server-Grafikkarten") + "</div>" +
+      (gleich ? "" : '<label>Bereit</label><div class="code-zeile">' + ((lage.geplant || []).length ? "--rpc " + esc(lage.geplant.join(",")) : "nur den Server-Grafikkarten") + "</div>" +
+        '<p class="muted klein">' + (lage.automatisch ? "Wird übernommen, wenn das 20 Sekunden so bleibt." : "Mit „Jetzt übernehmen“ startet llama-server neu.") + "</p>") +
+      '<p class="muted klein">Build ' + esc(s.build || "?") + ", RPC-Protokoll " + esc(s.rpc_protokoll || "?") + ". Die übrigen Modelle des Servers laufen nur auf seinen eigenen Karten.</p></details>";
     return h;
   }
 
+  // Eine Tabelle für alle Modelle: Server und Verbund, mit Status und Aktionen.
   function modellTabelle() {
-    var s = lage.server || {}, dateien = s.dateien || [];
+    var verbund = {};
+    (lage.modelle || []).forEach(function (m) { verbund[m.name] = m; });
     var summe = speicherTeile().reduce(function (a, t) { return a + t.mib; }, 0);
-    var zeilen = (lage.modelle || []).map(function (m) {
-      var d = dateien.filter(function (x) { return x.pfad === m.datei; })[0];
-      var sm = (s.modelle || []).filter(function (x) { return x.id === m.name; })[0];
-      var mib = d ? d.bytes / 1048576 : 0;
-      var passt = mib && summe ? (mib * 1.15 < summe ? '<span class="pille gut">passt</span>' : '<span class="pille warn">knapp</span>') : "";
-      var st = sm ? { loaded: '<span class="pille gut">geladen</span>', loading: '<span class="pille warn">lädt</span>', unloaded: '<span class="pille">bereit</span>' }[sm.status] || esc(sm.status) : '<span class="pille warn">nach Neustart</span>';
-      var ex = Object.keys(m.extra || {}).map(function (k) { return k + " = " + m.extra[k]; });
-      return "<tr><td><strong>" + esc(m.name) + '</strong><div class="muted klein">' + esc(m.datei.split("/").pop()) + "</div>" + (ex.length ? '<div class="muted klein"><code>' + ex.map(esc).join("<br>") + "</code></div>" : "") + "</td>" +
-        "<td>" + (d ? gbBytes(d.bytes) : "?") + " " + passt + "</td><td>" + (m.kontext ? m.kontext.toLocaleString("de-DE") : "Standard") + "</td><td>" + st + "</td>" +
-        '<td class="weg">' + ((lage.angewendet || []).length ? '<span class="klein">' + esc(lage.angewendet.join(", ")) + "</span>" : '<span class="muted klein">nur Server</span>') + "</td>" +
-        '<td><button class="klein gefahr" data-modell-weg="' + esc(m.name) + '">Entfernen</button></td></tr>';
+    var reihen = serverModelle().slice();
+    // Verbund-Modelle, die der Server noch nicht kennt (vor dem Neustart).
+    (lage.modelle || []).forEach(function (m) { if (!reihen.some(function (r) { return r.id === m.name; })) reihen.push({ id: m.name, status: "neu", verbund: true, datei: m.datei, kontext: m.kontext }); });
+    var rang = { loaded: 0, loading: 1, sleeping: 2, neu: 3, unloaded: 4 };
+    reihen.sort(function (a, b) { return (rang[a.status] - rang[b.status]) || a.id.localeCompare(b.id); });
+    var zeilen = reihen.map(function (m) {
+      var v = verbund[m.id], datei = (v && v.datei) || m.datei || "";
+      var bytes = dateiGroesse(datei);
+      var passt = v && bytes && summe ? (bytes / 1048576 * 1.15 < summe ? "" : ' <span class="pille warn">knapp</span>') : "";
+      var ex = v ? Object.keys(v.extra || {}).map(function (k) { return k + " = " + v.extra[k]; }) : [];
+      var st = m.status === "neu" ? '<span class="pille warn">nach Neustart</span>' : modellStatus(m.status);
+      return "<tr><td><strong>" + esc(m.id) + '</strong><div class="muted klein">' + esc(datei.split("/").pop()) + "</div>" +
+        (ex.length ? '<div class="muted klein"><code>' + ex.map(esc).join("<br>") + "</code></div>" : "") + "</td>" +
+        "<td>" + (v ? '<span class="pille akzent">Verbund</span>' : '<span class="muted">Server</span>') + "</td>" +
+        '<td class="zahlspalte">' + (bytes ? gbBytes(bytes) : "") + passt + "</td>" +
+        '<td class="zahlspalte">' + ((v && v.kontext) || m.kontext ? ((v && v.kontext) || m.kontext).toLocaleString("de-DE") : "") + "</td>" +
+        "<td>" + st + '</td><td class="aktionen">' + entladenKnopf(m) +
+        (v ? '<button class="klein gefahr" data-modell-weg="' + esc(m.id) + '" title="Aus dem Verbund nehmen, die Datei bleibt">Aus dem Verbund</button>' : "") + "</td></tr>";
     }).join("");
-    return "<table><tr><th>Name</th><th>Größe</th><th>Kontext</th><th>Status</th><th class=\"weg\">Rechner</th><th></th></tr>" + zeilen + "</table>" +
-      '<p class="muted klein">Aufruf wie jedes andere Modell des Servers, mit dem Namen als <code>model</code>.</p>';
+    return '<div class="tabellenrahmen"><table><tr><th>Modell</th><th>Läuft auf</th><th class="zahlspalte">Größe</th><th class="zahlspalte">Kontext</th><th>Status</th><th></th></tr>' + zeilen + "</table></div>";
   }
 
   function anfragenKarten() {
@@ -198,7 +253,7 @@
     var tls = z.tls && z.tls.aktiv
       ? "HTTPS mit X25519MLKEM768" + (z.tls.nur_pq ? " (nur PQ)" : "") + ", Zertifikat SHA-256 " + esc(z.tls.fingerabdruck.slice(0, 16)) + "…" + (z.tls.eigenes ? "" : " (selbst erzeugt)")
       : "HTTPS über den Proxy davor";
-    var h = '<details class="karte" style="margin-bottom:18px" id="d-agenten"' + (offen["d-agenten"] === false ? "" : " open") + "><summary><strong>Agenten herunterladen</strong></summary>" +
+    var h = '<details class="karte" id="d-agenten"' + ((offen["d-agenten"] || !(lage.geraete || []).length) ? " open" : "") + "><summary><strong>Spreadr herunterladen</strong> <span class='muted klein'>Windows, macOS, Linux</span></summary>" +
       '<p class="muted klein">Jeder Download enthält eine eigene Einladung (7 Tage, ein Rechner). Spreadr installieren und starten genügt: es findet diese Zentrale, beide weisen sich gegenseitig nach und der Rechner erscheint unten. Unter macOS die Datei Spreadr-Einladung.spreadr neben Spreadr.app lassen oder ins Spreadr-Fenster ziehen.</p>' +
       '<div class="knoepfe" style="flex-wrap:wrap">' + knoepfe + "</div>" +
       '<p class="muted klein">Identität der Zentrale: ML-DSA-65, Fingerabdruck <code>' + esc((z.fingerabdruck || "").slice(0, 16)) + "</code> · Beitritt mit X25519 + ML-KEM-768 · " + tls + "</p>";
@@ -216,24 +271,24 @@
   }
 
   function seiteRechner() {
-    var h = '<div class="leiste"><h1>Rechner</h1></div>' + anfragenKarten() + agentenKarte();
+    var h = '<div class="leiste"><h1>Rechner</h1></div>' + anfragenKarten();
+    var geraete = lage.geraete || [];
+    if (!geraete.length) {
+      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>Unten Spreadr herunterladen und auf dem Rechner starten, er meldet sich dann von selbst. Oder in Spreadr unter „Server“ diese Zentrale wählen und hier den Code bestätigen.</div>';
+    } else {
+      h += '<div class="raster breit">' + geraete.map(rechnerKarte).join("") + "</div>";
+    }
     var gefunden = lage.gefunden || [];
     if (gefunden.length) {
       h += "<h2>Im Netz gefunden</h2><div class=\"raster\">" + gefunden.map(function (f, i) {
-        return '<div class="karte rechner"><div class="kopf"><span class="punkt warn"></span><h3>' + esc(f.name) + "</h3></div>" +
+        return '<div class="karte rechner"><div class="kopf"><span class="punkt warn"></span><h3>' + esc(kurzName(f.name)) + "</h3></div>" +
           '<div class="muted klein">' + esc(f.adresse) + " · Spreadr " + esc(f.version || "?") + "</div>" +
           '<label for="fs' + i + '">Schlüssel aus Spreadr (Einstellungen, Fernverwaltung)</label><input id="fs' + i + '" type="password" autocomplete="off">' +
           '<div class="knoepfe"><button class="primaer klein" data-koppeln="' + i + '">Koppeln</button></div></div>';
       }).join("") + "</div>";
     }
-    h += "<h2>Gekoppelt</h2>";
-    var geraete = lage.geraete || [];
-    if (!geraete.length) {
-      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>Am einfachsten oben Spreadr herunterladen und auf dem Rechner starten. Oder in Spreadr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Spreadr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
-    } else {
-      h += '<div class="raster">' + geraete.map(rechnerKarte).join("") + "</div>";
-    }
-    h += '<details class="karte" style="margin-top:22px" id="d-hand"' + (offen["d-hand"] ? " open" : "") + '><summary><strong>Von Hand koppeln</strong></summary>' +
+    h += '<div class="abschnitt-kopf"><h2>Weitere Rechner</h2></div>' + agentenKarte();
+    h += '<details class="karte" style="margin-top:10px" id="d-hand"' + (offen["d-hand"] ? " open" : "") + '><summary><strong>Von Hand koppeln</strong></summary>' +
       '<div class="feld-reihe"><div><label for="h-adresse">Adresse</label><input id="h-adresse" placeholder="10.0.0.7"></div>' +
       '<div><label for="h-port">Port der Fernverwaltung</label><input id="h-port" type="number" value="50053"></div>' +
       '<div><label for="h-name">Name (optional)</label><input id="h-name"></div></div>' +
@@ -255,9 +310,9 @@
     var varianten = [["Automatisch", "Automatisch"], ["Cuda13", "NVIDIA CUDA 13"], ["Cuda12", "NVIDIA CUDA 12"], ["Vulkan", "Vulkan"], ["Cpu", "Nur Prozessor"], ["Metal", "Apple Metal"]]
       .filter(function (v) { return !z || (z.system === "macos" ? ["Automatisch", "Metal"] : ["Automatisch", "Cuda13", "Cuda12", "Vulkan", "Cpu"]).indexOf(v[0]) >= 0; });
     var did = "d-" + g.id;
-    return '<div class="karte rechner"><div class="kopf"><h3>' + esc(g.name) + "</h3>" + phase(z, g.fehler) + "</div>" +
+    return '<div class="karte rechner"><div class="kopf"><h3 title="' + esc(g.name) + '">' + esc(kurzName(g.name)) + "</h3>" + phase(z, g.fehler) + "</div>" +
       '<div class="muted klein">' + esc(g.adresse) + (z ? " · " + esc({ windows: "Windows", macos: "macOS", linux: "Linux" }[z.system] || z.system) + " · Spreadr " + esc(z.lendr) + (z.build ? " · " + esc(z.build) : "") : "") + "</div>" +
-      (z ? gpuListe(z.geraete) + auslastung(z.auslastung) : "") + warn +
+      (z ? (z.auslastung ? auslastung(z.auslastung) : gpuListe(z.geraete)) : "") + warn +
       (z && z.verbunden && z.verbunden.length ? '<div class="klein"><span class="punkt gut"></span>' + z.verbunden.length + " Verbindung" + (z.verbunden.length > 1 ? "en" : "") + " aktiv</div>" : "") +
       '<label class="schalter"><input type="checkbox" data-verbund="' + g.id + '"' + (g.im_verbund ? " checked" : "") + "> im Verbund, wenn freigegeben</label>" +
       '<div class="knoepfe">' + (z ? '<button class="klein' + (an ? "" : " primaer") + '" data-freigabe="' + g.id + '" data-an="' + (!an) + '">' + (an ? "Freigabe beenden" : "Freigeben") + "</button>" : "") +
@@ -274,11 +329,15 @@
 
   function seiteModelle() {
     var s = lage.server || {}, l = lage.laden || {};
+    var ruhe = ruheZeit();
     var h = '<div class="leiste"><h1>Modelle</h1></div>';
-    h += "<h2>Im Verbund</h2>" + ((lage.modelle || []).length ? modellTabelle() : '<p class="muted">Noch keins.</p>');
+    h += '<p class="muted">Aufruf über <code>https://10.0.2.16:11434/v1</code> mit dem Namen als <code>model</code>. ' +
+      "Ein Modell lädt bei der ersten Anfrage" + (ruhe ? " und schläft nach " + dauer(ruhe) + " ohne Anfrage wieder ein" : "") + ".</p>";
+    h += modellTabelle();
 
     var dateien = (s.dateien || []).filter(function (d) { return !(lage.modelle || []).some(function (m) { return m.datei === d.pfad; }); });
-    h += '<div class="karte" style="margin-top:14px"><h2>In den Verbund nehmen</h2>';
+    h += '<div class="abschnitt-kopf"><h2>Hinzufügen</h2></div>';
+    h += '<details class="karte" id="d-verbund"' + (offen["d-verbund"] ? " open" : "") + '><summary><strong>In den Verbund nehmen</strong> <span class="muted klein">läuft dann auch über die Spreadr-Rechner</span></summary>';
     if (!dateien.length) {
       h += '<p class="muted">Keine weitere GGUF-Datei im Modellordner. Unten eine laden.</p>';
     } else {
@@ -287,12 +346,13 @@
       }).join("") + "</select></div>" +
         '<div><label for="m-name">Name</label><input id="m-name" placeholder="aus der Datei"></div>' +
         '<div><label for="m-kontext">Kontext (Token)</label><input id="m-kontext" type="number" value="32768" step="1024"></div></div>' +
-        '<label for="m-extra">Weitere llama-server-Einstellungen (je Zeile <code>schlüssel = wert</code>, leer lassen = keine)</label><textarea id="m-extra" rows="2" placeholder="override-kv = tokenizer.ggml.fim_pre_token_id=int:248060"></textarea>' +
+        '<label for="m-extra">Weitere llama-server-Einstellungen (optional, je Zeile <code>schlüssel = wert</code>)</label><textarea id="m-extra" rows="2" placeholder="temp = 0.7"></textarea>' +
         '<p><button class="primaer" id="m-dazu">In den Verbund</button> <span class="muted klein">llama-server startet dafür kurz neu.</span></p>';
     }
-    h += "</div>";
+    h += "</details>";
 
-    h += '<div class="karte" style="margin-top:14px"><h2>Modell herunterladen</h2>';
+    h += '<details class="karte" style="margin-top:10px" id="d-laden"' + (offen["d-laden"] || l.laeuft ? " open" : "") + '><summary><strong>Modell herunterladen</strong> <span class="muted klein">' +
+      (l.laeuft ? "läuft: " + esc(l.datei) : "frei auf der Platte: " + gbBytes(s.frei_platte || 0)) + "</span></summary>";
     if (l.laeuft) {
       var p = l.gesamt ? 100 * l.fertig / l.gesamt : 0;
       var rest = l.tempo && l.gesamt ? Math.round((l.gesamt - l.fertig) / l.tempo / 60) : null;
@@ -302,15 +362,11 @@
     } else {
       if (l.fehler) h += '<div class="fehler">' + esc(l.datei) + ": " + esc(l.fehler) + "</div>";
       else if (l.datei) h += '<div class="hinweis">' + esc(l.datei) + " ist da.</div>";
-      h += '<label for="l-adresse">Adresse einer GGUF-Datei (etwa von Hugging Face, Seite oder Download-Link; bei geteilten Modellen die erste Datei, die übrigen kommen mit)</label>' +
+      h += '<label for="l-adresse">Adresse einer GGUF-Datei (Hugging Face; bei geteilten Modellen die erste Datei, die übrigen kommen mit)</label>' +
         '<input id="l-adresse" type="url" placeholder="https://huggingface.co/…/resolve/main/modell-Q4_K_M.gguf">' +
-        '<p><button class="primaer" id="l-start">Herunterladen</button> <span class="muted klein">Frei auf der Platte: ' + gbBytes(s.frei_platte || 0) + "</span></p>";
+        '<p><button class="primaer" id="l-start">Herunterladen</button></p>';
     }
-    h += "</div>";
-
-    h += "<h2>Alle Modelle des Servers</h2><table><tr><th>Name</th><th>Status</th><th>Läuft auf</th></tr>" + (s.modelle || []).map(function (m) {
-      return "<tr><td>" + esc(m.id) + "</td><td>" + esc({ loaded: "geladen", loading: "lädt", unloaded: "bereit" }[m.status] || m.status) + "</td><td>" + (m.verbund && (lage.angewendet || []).length ? "Server + " + esc(lage.angewendet.join(", ")) : "Server") + "</td></tr>";
-    }).join("") + "</table>";
+    h += "</details>";
     return h;
   }
 
@@ -374,6 +430,7 @@
       el("m-extra").value.split("\n").forEach(function (z) { var i = z.indexOf("="); if (i > 0) extra[z.slice(0, i).trim()] = z.slice(i + 1).trim(); });
       aktion("POST", "/api/modelle", { datei: sel.value, name: el("m-name").value || sel.selectedOptions[0].dataset.name, kontext: +el("m-kontext").value, extra: extra }, "Im Verbund, llama-server startet neu", t);
     }
+    else if (d.entladen) aktion("POST", "/api/server/modelle/" + encodeURIComponent(d.entladen) + "/entladen", undefined, d.entladen + " entladen", t);
     else if (d.modellWeg) { if (confirm("Modell " + d.modellWeg + " aus dem Verbund nehmen? Die Datei bleibt.")) aktion("DELETE", "/api/modelle/" + encodeURIComponent(d.modellWeg), undefined, "Entfernt", t); }
     else if (t.id === "l-start") aktion("POST", "/api/laden", { adresse: el("l-adresse").value }, "Download läuft", t);
     else if (t.id === "l-abbrechen") aktion("DELETE", "/api/laden", undefined, "Abgebrochen", t);

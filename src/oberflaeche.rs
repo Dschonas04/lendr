@@ -353,42 +353,26 @@ impl App {
                     d.starten(self.einst.clone());
                 }
             }
-        });
-
-        Self::karte(ui, "Auf dem Server eintragen", |ui| {
-            ui.label(
-                RichText::new(
-                    "Diese Angabe beim llama-server oder llama-cli des Servers anhängen. \
-                     Beide Seiten brauchen dieselbe llama.cpp-Build-Nummer.",
-                )
-                .color(f.muted),
-            );
-            for a in &self.adressen {
-                let zeile = format!("--rpc {a}:{}", self.einst.port);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&zeile).monospace());
-                    if ui.small_button("Kopieren").clicked() {
-                        ui.ctx().copy_text(zeile.clone());
-                    }
-                });
+            ui.add_space(8.0);
+            ui.separator();
+            if aktiv.is_empty() {
+                ui.label(RichText::new("Kein Server verbunden").color(f.muted));
             }
-            if let Some(b) = &build {
-                ui.label(format!("llama.cpp-Build: {b}"));
+            for (_, g, s) in &aktiv {
+                let sek = s.elapsed().as_secs();
+                ui.label(format!(
+                    "Verbunden mit {} seit {}:{:02} min",
+                    g,
+                    sek / 60,
+                    sek % 60
+                ));
             }
-            if let Some(r) = &rpc {
-                ui.label(RichText::new(format!("RPC-Protokoll {r}")).color(f.muted));
-            }
-        });
-
-        Self::karte(ui, "Grafikkarten", |ui| {
-            if geraete.is_empty() {
-                ui.label(RichText::new("Erscheinen, sobald die Freigabe läuft.").color(f.muted));
-            }
-            for g in &geraete {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&g.name).strong().monospace());
-                    ui.label(&g.beschreibung);
-                });
+            if anz > 0 || abgew > 0 {
+                ui.label(
+                    RichText::new(format!("{anz} Verbindungen, {abgew} abgewiesen"))
+                        .color(f.muted)
+                        .small(),
+                );
             }
         });
 
@@ -436,41 +420,96 @@ impl App {
                     let anteil = g.belegt_mib as f32 / g.gesamt_mib.max(1) as f32;
                     balken(
                         ui,
-                        &format!("{} Speicher", g.name),
+                        g.name.trim_start_matches("NVIDIA "),
                         anteil,
-                        format!("{} von {}", gb(g.belegt_mib), gb(g.gesamt_mib)),
+                        format!("{} / {}", gb(g.belegt_mib), gb(g.gesamt_mib)),
                     );
                     if let Some(l) = g.last {
-                        balken(
-                            ui,
-                            &format!("{} Last", g.name),
-                            l as f32 / 100.0,
-                            format!("{l} %"),
-                        );
+                        balken(ui, "Grafiklast", l as f32 / 100.0, format!("{l} %"));
                     }
                 }
                 balken(
                     ui,
                     "Arbeitsspeicher",
                     a.ram_belegt_mib as f32 / a.ram_gesamt_mib.max(1) as f32,
-                    format!("{} von {}", gb(a.ram_belegt_mib), gb(a.ram_gesamt_mib)),
+                    format!("{} / {}", gb(a.ram_belegt_mib), gb(a.ram_gesamt_mib)),
                 );
                 balken(ui, "Prozessor", a.cpu / 100.0, format!("{:.0} %", a.cpu));
             });
+        } else {
+            Self::karte(ui, "Grafikkarten", |ui| {
+                if geraete.is_empty() {
+                    ui.label(
+                        RichText::new("Erscheinen, sobald die Freigabe läuft.").color(f.muted),
+                    );
+                }
+                for g in &geraete {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&g.name).strong().monospace());
+                        ui.label(&g.beschreibung);
+                    });
+                }
+            });
         }
-
-        Self::karte(ui, "Verbindung", |ui| {
-            if aktiv.is_empty() {
-                ui.label(RichText::new("Kein Server verbunden").color(f.muted));
-            }
-            for (_, g, s) in &aktiv {
-                let sek = s.elapsed().as_secs();
-                ui.label(format!("{} seit {}:{:02} min", g, sek / 60, sek % 60));
-            }
-            ui.label(
-                RichText::new(format!("{anz} Verbindungen, {abgew} abgewiesen")).color(f.muted),
-            );
-        });
+        if self.einst.zentrale.is_some() {
+            Self::karte(ui, "Technik", |ui| {
+                ui.label(
+                    RichText::new("Die Zentrale trägt diesen Rechner selbst beim Server ein.")
+                        .color(f.muted),
+                );
+                egui::CollapsingHeader::new("Angaben für einen Server ohne Zentrale")
+                    .id_salt("technik")
+                    .show(ui, |ui| {
+                        ui.label(
+                        RichText::new(
+                            "Diese Angabe beim llama-server oder llama-cli des Servers anhängen. \
+                             Beide Seiten brauchen dieselbe llama.cpp-Build-Nummer.",
+                        )
+                        .color(f.muted),
+                    );
+                        for a in &self.adressen {
+                            let zeile = format!("--rpc {a}:{}", self.einst.port);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&zeile).monospace());
+                                if ui.small_button("Kopieren").clicked() {
+                                    ui.ctx().copy_text(zeile.clone());
+                                }
+                            });
+                        }
+                        if let Some(b) = &build {
+                            ui.label(format!("llama.cpp-Build: {b}"));
+                        }
+                        if let Some(r) = &rpc {
+                            ui.label(RichText::new(format!("RPC-Protokoll {r}")).color(f.muted));
+                        }
+                    });
+            });
+        } else {
+            Self::karte(ui, "Auf dem Server eintragen", |ui| {
+                ui.label(
+                    RichText::new(
+                        "Diese Angabe beim llama-server oder llama-cli des Servers anhängen. \
+                         Beide Seiten brauchen dieselbe llama.cpp-Build-Nummer.",
+                    )
+                    .color(f.muted),
+                );
+                for a in &self.adressen {
+                    let zeile = format!("--rpc {a}:{}", self.einst.port);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&zeile).monospace());
+                        if ui.small_button("Kopieren").clicked() {
+                            ui.ctx().copy_text(zeile.clone());
+                        }
+                    });
+                }
+                if let Some(b) = &build {
+                    ui.label(format!("llama.cpp-Build: {b}"));
+                }
+                if let Some(r) = &rpc {
+                    ui.label(RichText::new(format!("RPC-Protokoll {r}")).color(f.muted));
+                }
+            });
+        }
     }
 
     fn seite_einstellungen(&mut self, ui: &mut egui::Ui) {

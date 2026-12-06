@@ -184,6 +184,9 @@ func (z *Zentrale) wege() http.Handler {
 	m.HandleFunc("POST /api/geraete/{id}/verbund", z.aenderung(z.imVerbund))
 	m.HandleFunc("POST /api/modelle", z.aenderung(z.modellDazu))
 	m.HandleFunc("DELETE /api/modelle/{name}", z.aenderung(z.modellWeg))
+	m.HandleFunc("POST /api/server/modelle/{name}/entladen", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
+		return z.modellEntladen(r.PathValue("name"))
+	}))
 	m.HandleFunc("POST /api/verbund/anwenden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
 		return z.anwenden("Von Hand", true)
 	}))
@@ -299,7 +302,10 @@ func (z *Zentrale) lage(w http.ResponseWriter, r *http.Request) {
 	// Gefunden, aber noch nicht gekoppelt.
 	var neu []Fund
 	for _, f := range z.suche.lesen() {
-		if !slices.ContainsFunc(d.Geraete, func(g Geraet) bool { return g.Adresse == f.Adresse && g.Port == f.Port }) {
+		// Schon gekoppelt: gleiche Adresse oder gleicher Rechnername (ein Rechner meldet sich oft über mehrere Adressen).
+		if !slices.ContainsFunc(d.Geraete, func(g Geraet) bool {
+			return (g.Adresse == f.Adresse && g.Port == f.Port) || (rechnerName(g.Name) != "" && rechnerName(g.Name) == rechnerName(f.Name))
+		}) {
 			neu = append(neu, f)
 		}
 	}
@@ -550,4 +556,13 @@ func extraPruefen(extra map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// rechnerName vergleicht Namen ohne Groß/Klein und ohne Netz-Endung (.fritz.box, .local, .lan).
+func rechnerName(n string) string {
+	n = strings.ToLower(strings.TrimSpace(n))
+	for _, e := range []string{".fritz.box", ".local", ".lan", ".home"} {
+		n = strings.TrimSuffix(n, e)
+	}
+	return n
 }
