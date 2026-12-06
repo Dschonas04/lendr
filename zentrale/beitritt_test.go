@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,7 +132,13 @@ func TestBeitreten(t *testing.T) {
 }
 
 func TestEigeneZiel(t *testing.T) {
-	if !eigeneZiel("127.0.0.1:50054") || eigeneZiel("203.0.113.9:50054") || eigeneZiel("kaputt") {
+	lokal := &net.TCPAddr{IP: net.IPv4(10, 0, 2, 16), Port: 50054}
+	if !eigeneZiel("10.0.2.16:50054", lokal) || eigeneZiel("10.0.2.16:1", lokal) ||
+		eigeneZiel("127.0.0.1:50054", lokal) || eigeneZiel("203.0.113.9:50054", lokal) || eigeneZiel("kaputt", lokal) {
 		t.Fatal("eigeneZiel")
+	}
+	t.Setenv("ZENTRALE_IP", "192.168.1.5")
+	if !eigeneZiel("192.168.1.5:50054", lokal) {
+		t.Fatal("ZENTRALE_IP")
 	}
 }

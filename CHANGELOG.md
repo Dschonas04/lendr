@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.5.2
+
+- Zentrale vergleicht die Zieladresse des Beitritts mit der echten lokalen Adresse der
+  Verbindung (samt Port); Loopback zählt nur über Loopback, hinter Portweiterleitung gilt
+  zusätzlich `ZENTRALE_IP`.
+- Lendr bestätigt genau die angezeigte Einladung; eine ungeprüfte ersetzt keine offene.
+
 ## 1.5.1
 
 - Sicherheit: Nur eine Einladung in der eigenen Programmdatei (oder vom Installer übergeben)

@@ -438,14 +438,20 @@ func beitrittAbleiten(geheim, ssX, ssK []byte, b beitrittWunsch, zX, ct string) 
 
 var errSchonBenutzt = errors.New("schon benutzt")
 
-// eigeneZiel: gehört die Adresse, mit der Lendr verbunden ist, zu dieser Zentrale?
-func eigeneZiel(ziel string) bool {
-	h, _, err := net.SplitHostPort(ziel)
+// eigeneZiel: ist die Adresse, mit der Lendr verbunden zu sein meint, die lokale Adresse
+// dieser Verbindung (samt Port)? Hinter einer Portweiterleitung (Container ohne Host-Netz)
+// zählt zusätzlich ZENTRALE_IP.
+func eigeneZiel(ziel string, lokal net.Addr) bool {
+	h, port, err := net.SplitHostPort(ziel)
 	ip := net.ParseIP(h)
 	if err != nil || ip == nil {
 		return false
 	}
-	return ip.IsLoopback() || slices.ContainsFunc(eigeneAdressen(), ip.Equal)
+	if t, ok := lokal.(*net.TCPAddr); ok && t.IP.Equal(ip) && strconv.Itoa(t.Port) == port {
+		return true
+	}
+	fest := net.ParseIP(os.Getenv("ZENTRALE_IP"))
+	return fest != nil && fest.Equal(ip) && !ip.IsLoopback()
 }
 
 type beitrittsBremse struct {
@@ -488,7 +494,8 @@ func (z *Zentrale) beitreten(w http.ResponseWriter, r *http.Request) {
 		fehler(w, http.StatusBadRequest, "Anfrage ungültig")
 		return
 	}
-	if !eigeneZiel(b.Ziel) {
+	lokal, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if !eigeneZiel(b.Ziel, lokal) {
 		fehler(w, http.StatusBadRequest, "Lendr ist mit "+b.Ziel+" verbunden, das ist keine Adresse dieser Zentrale (ZENTRALE_IP setzen)")
 		return
 	}

@@ -129,15 +129,19 @@ pub fn aufnehmen(x: Einladung, pruefen: bool) -> bool {
     {
         return false;
     }
+    // Eine ungeprüfte Einladung verdrängt nie eine offene.
+    if pruefen && e.einladung.is_some() {
+        return false;
+    }
     e.einladung = Some(x);
     e.einladung_pruefen = pruefen;
     e.speichern().is_ok()
 }
 
-/// Antwort auf die Rückfrage in Lendr.
-pub fn bestaetigen(ja: bool, log: impl Fn(String) + Send + 'static) {
+/// Antwort auf die Rückfrage in Lendr, nur für genau die angezeigte Einladung.
+pub fn bestaetigen(id: &str, ja: bool, log: impl Fn(String) + Send + 'static) {
     let mut e = Einstellungen::laden();
-    let Some(x) = e.einladung.clone() else {
+    let Some(x) = e.einladung.clone().filter(|x| x.einladung == id) else {
         return;
     };
     if ja {

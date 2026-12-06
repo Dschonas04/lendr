@@ -686,10 +686,12 @@ impl App {
                                     .fill(f.akzent);
                             if ui.add(k).clicked() {
                                 let z = self.zustand.clone();
-                                crate::beitritt::bestaetigen(true, move |t| dienst::log(&z, t));
+                                crate::beitritt::bestaetigen(&x.einladung, true, move |t| {
+                                    dienst::log(&z, t)
+                                });
                             }
                             if ui.button("Verwerfen").clicked() {
-                                crate::beitritt::bestaetigen(false, |_| {});
+                                crate::beitritt::bestaetigen(&x.einladung, false, |_| {});
                             }
                         });
                     } else {
