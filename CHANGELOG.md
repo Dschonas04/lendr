@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.3.2
+
+- Zentrale: auch abgelehnte Kopplungsanfragen zählen für die Obergrenze je Absender. Vorher
+  konnte ein Rechner im LAN mit absichtlich falschen Anfragen alle 50 Plätze belegen.
+
 ## 1.3.1
 
 - Kopplung sicherer: Lendr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
