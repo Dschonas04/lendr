@@ -77,6 +77,9 @@ Section "Lendr"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Lendr"
   StrCmp $0 "" +2
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Lendr" '"$INSTDIR\Lendr.exe" --hintergrund'
+
+  ; Agent ohne Anmeldung wieder starten, falls eingerichtet (sonst schlägt das still fehl).
+  nsExec::Exec 'schtasks /run /tn Lendr-Agent'
 SectionEnd
 
 Section "Uninstall"

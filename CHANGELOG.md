@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.4.2
+
+- Installer startet den Agenten nach einem Update wirklich wieder (die Zeile fehlte in 1.4.0
+  und 1.4.1).
+
 ## 1.4.1
 
 - Windows: der eigene Benutzer darf die Agent-Aufgabe starten, damit der Installer den
@@ -15,8 +20,7 @@
   Aufgabenplanung startet Lendr beim Hochfahren und nach dem Abmelden ohne Fenster, damit
   die Zentrale den Rechner auch ohne Anmeldung nutzen kann (etwa nach WOL). Öffnet jemand
   Lendr, macht der Agent dem Fenster Platz. Auch per `Lendr --hochfahren an|aus`.
-- Der Installer startet den Agenten nach einem Update wieder und entfernt die Aufgabe beim
-  Deinstallieren.
+- Der Installer entfernt die Agent-Aufgabe beim Deinstallieren.
 - README: Verbund-Modelle brauchen eine Speichermessung im Router, dazu das Modell mit
   `load-on-startup` erst nach den Messungen laden (siehe Zentrale).
 
