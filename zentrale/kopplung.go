@@ -173,7 +173,9 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 	z.anfragen.aufraeumen()
 	jeGruppe := 0
 	for _, x := range z.anfragen.l {
-		if x.gruppe == gruppe && (x.Status == "offen" || x.Status == "zugesagt") {
+		// Alle Einträge zählen, auch abgelehnte: sonst gäbe ein Absender seinen Platz je
+		// Gruppe frei, belegte aber weiter die gemeinsame Obergrenze.
+		if x.gruppe == gruppe {
 			jeGruppe++
 		}
 	}
