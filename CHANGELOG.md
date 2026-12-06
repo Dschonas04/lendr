@@ -1,5 +1,16 @@
 # Änderungen
 
+## 1.4.0
+
+- Windows: „Schon beim Hochfahren starten, ohne Anmeldung (Agent)“. Eine Aufgabe der
+  Aufgabenplanung startet Lendr beim Hochfahren und nach dem Abmelden ohne Fenster, damit
+  die Zentrale den Rechner auch ohne Anmeldung nutzen kann (etwa nach WOL). Öffnet jemand
+  Lendr, macht der Agent dem Fenster Platz. Auch per `Lendr --hochfahren an|aus`.
+- Der Installer startet den Agenten nach einem Update wieder und entfernt die Aufgabe beim
+  Deinstallieren.
+- README: Verbund-Modelle brauchen eine Speichermessung im Router, dazu das Modell mit
+  `load-on-startup` erst nach den Messungen laden (siehe Zentrale).
+
 ## 1.3.2
 
 - Zentrale: auch abgelehnte Kopplungsanfragen zählen für die Obergrenze je Absender. Vorher

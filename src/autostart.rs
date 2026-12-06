@@ -1,5 +1,10 @@
 //! Start beim Anmelden: Windows über den Run-Schlüssel des Benutzers, macOS über einen
 //! LaunchAgent. Beides ohne Administratorrechte und jederzeit in der App abschaltbar.
+//!
+//! Unter Windows zusätzlich „schon beim Hochfahren“: eine Aufgabe der Aufgabenplanung startet
+//! Lendr als Agent ohne Fenster, auch wenn sich niemand anmeldet (und nach dem Abmelden
+//! wieder). Meldet sich jemand an, macht der Agent dem Fenster Platz. Einrichten braucht
+//! einmal Administratorrechte (Windows fragt nach).
 
 const SCHALTER: &str = "--hintergrund";
 
@@ -60,4 +65,120 @@ pub fn setzen(_an: bool) -> Result<(), String> {
 
 pub fn ist_hintergrund_start() -> bool {
     std::env::args().any(|a| a == SCHALTER)
+}
+
+/// Schalter für den Agenten, den die Aufgabenplanung startet.
+pub const AGENT: &str = "--agent";
+#[cfg(windows)]
+const AUFGABE: &str = "Lendr-Agent";
+
+/// Richtet die Aufgabe ein oder entfernt sie. Muss mit Administratorrechten laufen.
+#[cfg(windows)]
+pub fn hochfahren_einrichten(an: bool, benutzer: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    let benutzer_ok = !benutzer.is_empty()
+        && benutzer.len() <= 120
+        && benutzer
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._-\\$".contains(c));
+    if an && !benutzer_ok {
+        return Err("Benutzername ungültig".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let q = |t: &str| t.replace('\'', "''");
+    let skript = if an {
+        format!(
+            r#"$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '{AGENT}'
+$start = New-ScheduledTaskTrigger -AtStartup
+$k = Get-CimClass -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger
+$ab = New-CimInstance -CimClass $k -ClientOnly
+$ab.Enabled = $true
+$ab.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-Winlogon''] and EventID=7002]]</Select></Query></QueryList>'
+$p = New-ScheduledTaskPrincipal -UserId '{benutzer}' -LogonType S4U -RunLevel Limited
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName '{AUFGABE}' -Description 'Lendr: Grafikkarte ohne Anmeldung freigeben' -Action $a -Trigger $start,$ab -Principal $p -Settings $s -Force | Out-Null
+Start-ScheduledTask -TaskName '{AUFGABE}'
+"#,
+            exe = q(&exe.display().to_string()),
+            benutzer = q(benutzer),
+        )
+    } else {
+        format!(
+            "$ErrorActionPreference = 'Stop'\nif (Get-ScheduledTask -TaskName '{AUFGABE}' -ErrorAction SilentlyContinue) {{ Stop-ScheduledTask -TaskName '{AUFGABE}'; Unregister-ScheduledTask -TaskName '{AUFGABE}' -Confirm:$false }}\n"
+        )
+    };
+    let mut kind = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    kind.stdin
+        .take()
+        .unwrap()
+        .write_all(skript.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let aus = kind.wait_with_output().map_err(|e| e.to_string())?;
+    if aus.status.success() {
+        Ok(())
+    } else {
+        let f = String::from_utf8_lossy(&aus.stderr);
+        Err(f
+            .lines()
+            .next()
+            .unwrap_or("Aufgabenplanung lehnt ab")
+            .trim()
+            .to_string())
+    }
+}
+
+/// Angemeldeter Benutzer als „rechner\\name“ (USERDOMAIN stimmt etwa per SSH nicht).
+#[cfg(windows)]
+pub fn eigener_benutzer() -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    let aus = std::process::Command::new("whoami")
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let n = String::from_utf8_lossy(&aus.stdout).trim().to_string();
+    if n.is_empty() {
+        Err("Benutzer unbekannt".into())
+    } else {
+        Ok(n)
+    }
+}
+
+/// Aus der App: startet Lendr mit Administratorrechten (Windows fragt nach), das die
+/// Aufgabe einrichtet, und wartet auf das Ergebnis.
+#[cfg(windows)]
+pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let benutzer = eigener_benutzer()?;
+    let q = |t: &str| t.replace('\'', "''");
+    let befehl = format!(
+        "try {{ $p = Start-Process -FilePath '{}' -ArgumentList '--hochfahren {}','\"{}\"' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode }} catch {{ exit 5 }}",
+        q(&exe.display().to_string()),
+        if an { "an" } else { "aus" },
+        q(&benutzer)
+    );
+    let st = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &befehl])
+        .creation_flags(0x0800_0000)
+        .status()
+        .map_err(|e| e.to_string())?;
+    match st.code() {
+        Some(0) => Ok(()),
+        Some(5) => Err("Administratorrechte abgelehnt".into()),
+        _ => Err("Aufgabe ließ sich nicht einrichten".into()),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hochfahren_setzen(_an: bool) -> Result<(), String> {
+    Err("Start beim Hochfahren gibt es nur unter Windows".into())
 }

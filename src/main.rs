@@ -5,6 +5,9 @@
 //!   lendr                  Fenster öffnen
 //!   lendr --hintergrund    ohne Fenster im Infobereich starten und freigeben (Autostart)
 //!   lendr --ohne-fenster   nur freigeben, Ausgabe auf der Konsole (z. B. per SSH)
+//!   lendr --agent          wie --ohne-fenster, aber räumt das Feld, sobald das Fenster
+//!                          geöffnet wird (Start beim Hochfahren über die Aufgabenplanung)
+//!   lendr --hochfahren an|aus <benutzer>   Aufgabe dafür einrichten (als Administrator)
 //!   lendr --koppeln <adr>  mit einer Lendr-Zentrale koppeln (Code dort bestätigen)
 //!   lendr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
 
@@ -78,9 +81,18 @@ fn konsole_anhaengen() {
     }
 }
 
-fn ohne_fenster() {
+fn ohne_fenster(agent: bool) {
     #[cfg(windows)]
     konsole_anhaengen();
+    let platz = if agent {
+        match hintergrund::agent_platz() {
+            Some(l) => Some(l),
+            // Es läuft ein Fenster: das gibt schon frei.
+            None => return,
+        }
+    } else {
+        None
+    };
     let e = einstellungen::Einstellungen::laden();
     let d = dienst::Dienst::neu();
     d.zustand.lock().unwrap().ausgabe_konsole = true;
@@ -105,6 +117,13 @@ fn ohne_fenster() {
         dienst::log(&zustand, format!("Auf dem Server: --rpc {a}:{}", e.port));
     }
     let fern = e.fernverwaltung;
+    if let Some(l) = platz {
+        let d2 = d.clone();
+        hintergrund::agent_weichen(l, move || {
+            d2.lock().unwrap().stoppen();
+            std::process::exit(0);
+        });
+    }
     d.lock().unwrap().starten(e);
     // Mit Fernverwaltung weiterlaufen, auch wenn die Zentrale die Freigabe beendet.
     while fern || d.lock().unwrap().laeuft() {
@@ -129,7 +148,32 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--ohne-fenster") {
-        ohne_fenster();
+        ohne_fenster(false);
+        return;
+    }
+    if args.iter().any(|a| a == autostart::AGENT) {
+        ohne_fenster(true);
+        return;
+    }
+    #[cfg(windows)]
+    if let Some(i) = args.iter().position(|a| a == "--hochfahren") {
+        konsole_anhaengen();
+        let an = args.get(i + 1).map(String::as_str) == Some("an");
+        let benutzer = args
+            .get(i + 2)
+            .cloned()
+            .or_else(|| autostart::eigener_benutzer().ok())
+            .unwrap_or_default();
+        match autostart::hochfahren_einrichten(an, &benutzer) {
+            Ok(()) => println!(
+                "Start beim Hochfahren {}",
+                if an { "eingerichtet" } else { "entfernt" }
+            ),
+            Err(e) => {
+                eprintln!("Aufgabenplanung: {e}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--koppeln") {

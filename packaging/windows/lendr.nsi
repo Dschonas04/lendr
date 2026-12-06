@@ -81,6 +81,8 @@ SectionEnd
 
 Section "Uninstall"
   Call un.LendrBeenden
+  ; Aufgabe für den Start beim Hochfahren entfernen (klappt nur mit Administratorrechten).
+  nsExec::Exec 'schtasks /delete /tn Lendr-Agent /f'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Lendr"
   Delete "$SMPROGRAMS\Lendr.lnk"
   Delete "$INSTDIR\Lendr.exe"

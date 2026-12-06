@@ -65,6 +65,16 @@ gibt mit den gespeicherten Einstellungen frei und schreibt das Protokoll auf die
 praktisch per SSH. Weitere Schalter: `--hintergrund` (ohne Fenster im Infobereich starten
 und sofort freigeben, so startet auch der Autostart), `--version`.
 
+### Schon beim Hochfahren (Windows)
+
+In den Einstellungen „Schon beim Hochfahren starten, ohne Anmeldung (Agent)“ anhaken
+(oder als Administrator `Lendr --hochfahren an`). Dann startet die Aufgabenplanung Lendr
+beim Hochfahren und nach jedem Abmelden als Agent ohne Fenster: der Rechner steht der
+Zentrale zur Verfügung, auch wenn sich niemand anmeldet, etwa nach dem Wecken per WOL.
+Öffnet jemand nach dem Anmelden Lendr, beendet sich der Agent und das Fenster übernimmt.
+Windows fragt beim Einrichten einmal nach Administratorrechten. `Lendr --hochfahren aus`
+entfernt die Aufgabe wieder.
+
 ## Mehrere Rechner
 
 Der Server kann beliebig viele Lendr-Rechner gleichzeitig nutzen, die Adressen werden mit
@@ -122,6 +132,13 @@ Lendr ist dabei der Agent, die Zentrale der Kopf. Gekoppelt wird von Lendr aus:
    ExecStartPre=/bin/sh -c 'cat /srv/llama/modelle.ini /srv/llama/verbund.ini > /srv/llama/gesamt.ini'
    ExecStart=/opt/llama.cpp/llama-server --models-preset /srv/llama/gesamt.ini ...
    ```
+
+   Mit `--models-memory-margin` misst der Router beim Start jedes Modell und räumt nach
+   Bedarf. Ein Modell mit `load-on-startup = true` lädt aber schon während der Messungen
+   und belegt die Karten: dann scheitert die Messung des Verbund-Modells, und der Router
+   räumt später nicht dafür (`CUDA error: out of memory`). Das Hauptmodell deshalb erst nach
+   den Messungen laden, etwa per `POST /models/load`, sobald `GET /models` kein Modell mehr
+   als `unmeasured` oder `measuring` meldet.
 
 4. Die Zentrale lauscht auf `127.0.0.1:28430`. Davor gehört ein Proxy mit TLS. In der
    Zentrale unter **Rechner** den gefundenen Rechner mit seinem Schlüssel koppeln, unter

@@ -61,6 +61,8 @@ pub struct Einstellungen {
     pub autostart: bool,
     /// Freigabe beim Öffnen sofort starten.
     pub sofort_freigeben: bool,
+    /// Windows: als Agent schon beim Hochfahren starten, ohne Anmeldung.
+    pub beim_hochfahren: bool,
     /// Steuerung durch die Lendr-Zentrale erlauben (Port = `port + 1`).
     pub fernverwaltung: bool,
     /// Geheimer Schlüssel für die Zentrale, wird nie übertragen, nur zum Signieren benutzt.
@@ -78,6 +80,7 @@ impl Default for Einstellungen {
             wach_halten: true,
             autostart: false,
             sofort_freigeben: false,
+            beim_hochfahren: false,
             fernverwaltung: false,
             schluessel: String::new(),
         }

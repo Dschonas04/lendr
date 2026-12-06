@@ -11,6 +11,8 @@ use std::time::Duration;
 /// Lokaler Port, über den eine zweite Instanz die erste bittet, ihr Fenster zu zeigen.
 const INSTANZ_PORT: u16 = 47853;
 const BITTE: &[u8] = b"lendr-zeigen\n";
+/// Antwort des Agenten ohne Fenster: er beendet sich und überlässt dem Fenster alles.
+const WEICHE: &[u8] = b"lendr-weiche\n";
 
 static KONTEXT: OnceLock<egui::Context> = OnceLock::new();
 #[cfg(windows)]
@@ -23,13 +25,60 @@ pub fn einzige_instanz() -> Option<TcpListener> {
         Duration::from_millis(500),
     ) {
         let _ = s.write_all(BITTE);
-        return None;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut p = [0u8; 16];
+        let weicht = matches!(s.read(&mut p), Ok(n) if &p[..n] == WEICHE);
+        if !weicht {
+            return None;
+        }
+        // Der Agent beendet sich; sobald der Port frei ist, ist er weg (samt RPC-Dienst).
+        for _ in 0..60 {
+            if let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT)) {
+                return Some(l);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
     }
     // Belegt ein fremdes Programm den Port, trotzdem starten.
     Some(
         TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT))
             .unwrap_or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("lokaler Port")),
     )
+}
+
+/// Für den Agenten ohne Fenster: den Instanz-Port belegen, solange noch ein Fenster läuft
+/// (etwa beim Abmelden) warten. `None`, wenn nach zwei Minuten immer noch eins läuft.
+pub fn agent_platz() -> Option<TcpListener> {
+    for _ in 0..60 {
+        let belegt = TcpStream::connect_timeout(
+            &(Ipv4Addr::LOCALHOST, INSTANZ_PORT).into(),
+            Duration::from_millis(300),
+        )
+        .is_ok();
+        if !belegt && let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANZ_PORT)) {
+            return Some(l);
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    None
+}
+
+/// Agent: öffnet jemand das Fenster, Platz machen und beenden.
+pub fn agent_weichen(l: TcpListener, beenden: impl Fn() + Send + 'static) {
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut s = s;
+            let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut puffer = [0u8; 16];
+            if let Ok(n) = s.read(&mut puffer)
+                && &puffer[..n] == BITTE
+            {
+                let _ = s.write_all(WEICHE);
+                drop(s);
+                beenden();
+            }
+        }
+    });
 }
 
 /// Nimmt Bitten weiterer Instanzen an.

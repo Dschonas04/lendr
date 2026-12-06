@@ -458,6 +458,20 @@ impl App {
                 "Rechner wach halten, solange freigegeben",
             );
             ui.checkbox(&mut e.autostart, "Beim Anmelden starten und freigeben");
+            if cfg!(windows) {
+                ui.checkbox(
+                    &mut e.beim_hochfahren,
+                    "Schon beim Hochfahren starten, ohne Anmeldung (Agent)",
+                );
+                ui.label(
+                    RichText::new(
+                        "Lendr läuft dann auch, wenn sich niemand anmeldet, und wird von der Zentrale \
+                         gesteuert. Zum Einrichten fragt Windows einmal nach Administratorrechten.",
+                    )
+                    .color(f.muted)
+                    .size(12.0),
+                );
+            }
             ui.checkbox(&mut e.sofort_freigeben, "Beim Öffnen sofort freigeben");
             if hintergrund::MIT_SYMBOL {
                 ui.label(
@@ -542,6 +556,13 @@ impl App {
             && let Err(e) = autostart::setzen(self.entwurf.autostart)
         {
             self.meldung = Some((format!("Autostart: {e}"), false));
+            return;
+        }
+        if self.entwurf.beim_hochfahren != self.einst.beim_hochfahren
+            && let Err(e) = autostart::hochfahren_setzen(self.entwurf.beim_hochfahren)
+        {
+            self.entwurf.beim_hochfahren = self.einst.beim_hochfahren;
+            self.meldung = Some((format!("Start beim Hochfahren: {e}"), false));
             return;
         }
         self.entwurf.build = self.entwurf.build.trim().to_string();
