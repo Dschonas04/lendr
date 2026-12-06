@@ -1,0 +1,23 @@
+.punkt { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--rand2); margin-right: 6px; vertical-align: 1px; }
+.punkt.gut { background: var(--gut); } .punkt.warn { background: var(--warn); } .punkt.schlecht { background: var(--schlecht); }
+.balken { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; display: flex; margin: 6px 0 4px; }
+.balken > span { display: block; height: 100%; }
+.balken .s0 { background: var(--akzent); } .balken .s1 { background: color-mix(in srgb, var(--akzent) 60%, var(--gut)); }
+.balken .s2 { background: var(--gut); } .balken .s3 { background: var(--warn); } .balken .s4 { background: var(--info); }
+.balken .bedarf { background: transparent; }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+.rechner { display: flex; flex-direction: column; gap: 10px; }
+.rechner .kopf { display: flex; align-items: center; gap: 8px; }
+.rechner .kopf h3 { margin: 0; font-size: 16px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rechner .knoepfe { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+.gpu { font-size: 13px; }
+.gpu .muted { font-size: 12px; }
+details.einstellen { border-top: 1px solid var(--rand); padding-top: 8px; }
+details.einstellen summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.code-zeile { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--flaeche2); border: 1px solid var(--rand); border-radius: var(--radius2); padding: 8px 10px; overflow-wrap: anywhere; }
+.protokoll { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; white-space: pre-wrap; margin: 0; max-height: 60vh; overflow: auto; }
+.schalter { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); margin: 0; font-weight: 400; }
+.abschnitt-kopf { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 28px 0 10px; }
+.abschnitt-kopf h2 { margin: 0; flex: 1; }
+#meldung.gut, #meldung.schlecht { position: sticky; top: 8px; z-index: 20; }

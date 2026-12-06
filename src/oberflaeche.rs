@@ -5,6 +5,7 @@ use crate::autostart;
 use crate::dienst::{self, Dienst, Geteilt, Phase};
 use crate::einstellungen::{Einstellungen, Variante};
 use crate::hintergrund::{self, Symbol};
+use crate::verwaltung::{self, Verwaltung};
 use crate::zugang::Zugang;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
 use std::sync::{Arc, Mutex};
@@ -73,6 +74,9 @@ pub struct App {
     bild_angefordert: bool,
     logo: Option<egui::TextureHandle>,
     minimieren: bool,
+    verwaltung: Option<Verwaltung>,
+    einst_stand: u64,
+    schluessel_zeigen: bool,
 }
 
 impl App {
@@ -106,7 +110,7 @@ impl App {
                 egui::TextureOptions::LINEAR,
             )
         });
-        Self {
+        let mut app = Self {
             dienst,
             zustand,
             symbol,
@@ -125,6 +129,24 @@ impl App {
             logo,
             // Windows startet dann schon unsichtbar, macOS legt das Fenster ins Dock.
             minimieren: autostart::ist_hintergrund_start() && !cfg!(windows),
+            verwaltung: None,
+            einst_stand: 0,
+            schluessel_zeigen: false,
+        };
+        if app.bild.is_none() {
+            app.verwaltung_abgleichen();
+        }
+        app
+    }
+
+    /// Fernverwaltung passend zu den Einstellungen starten oder beenden.
+    fn verwaltung_abgleichen(&mut self) {
+        self.verwaltung = None;
+        if self.einst.fernverwaltung {
+            match Verwaltung::starten(self.dienst.clone(), self.zustand.clone()) {
+                Ok(v) => self.verwaltung = Some(v),
+                Err(e) => dienst::log(&self.zustand, e),
+            }
         }
     }
 
@@ -437,6 +459,48 @@ impl App {
                 );
             }
         });
+        Self::karte(ui, "Fernverwaltung", |ui| {
+            ui.checkbox(
+                &mut e.fernverwaltung,
+                "Steuerung durch die Lendr-Zentrale erlauben",
+            );
+            ui.label(
+                RichText::new(format!(
+                    "Die Zentrale findet Lendr automatisch im Netz und meldet sich über Port {}. \
+                     Erlaubt sind nur die Server von oben, jede Anfrage ist mit dem Schlüssel signiert.",
+                    e.port.wrapping_add(1)
+                ))
+                .color(f.muted)
+                .size(12.0),
+            );
+            ui.horizontal(|ui| {
+                ui.label("Schlüssel");
+                let anzeige = if self.schluessel_zeigen {
+                    e.schluessel.clone()
+                } else {
+                    "•".repeat(24)
+                };
+                ui.label(RichText::new(anzeige).monospace());
+            });
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button(if self.schluessel_zeigen {
+                        "Verbergen"
+                    } else {
+                        "Anzeigen"
+                    })
+                    .clicked()
+                {
+                    self.schluessel_zeigen = !self.schluessel_zeigen;
+                }
+                if ui.small_button("Kopieren").clicked() {
+                    ui.ctx().copy_text(e.schluessel.clone());
+                }
+                if ui.small_button("Neuen Schlüssel erzeugen").clicked() {
+                    e.schluessel = crate::einstellungen::neuer_schluessel();
+                }
+            });
+        });
         self.entwurf = e;
 
         let geaendert = self.entwurf != self.einst;
@@ -471,6 +535,13 @@ impl App {
         self.entwurf.build = self.entwurf.build.trim().to_string();
         match self.entwurf.speichern() {
             Ok(()) => {
+                let verwaltung_neu = self.entwurf.fernverwaltung != self.einst.fernverwaltung
+                    || self.entwurf.port != self.einst.port
+                    || self.entwurf.schluessel != self.einst.schluessel;
+                if verwaltung_neu {
+                    self.einst = self.entwurf.clone();
+                    self.verwaltung_abgleichen();
+                }
                 let mut d = self.dienst.lock().unwrap();
                 let neu_starten = d.laeuft();
                 self.einst = self.entwurf.clone();
@@ -515,6 +586,13 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if std::mem::take(&mut self.minimieren) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        // Hat die Zentrale Einstellungen geändert, neu laden.
+        let stand = verwaltung::EINSTELLUNGEN_STAND.load(std::sync::atomic::Ordering::Relaxed);
+        if stand != self.einst_stand {
+            self.einst_stand = stand;
+            self.einst = Einstellungen::laden();
+            self.entwurf = self.einst.clone();
         }
         let laeuft = self.dienst.lock().unwrap().laeuft();
         if let Some(s) = &mut self.symbol {

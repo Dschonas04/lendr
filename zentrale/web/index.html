@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lendr-Zentrale</title>
+<script src="/statisch/darstellung.js"></script>
+<link rel="stylesheet" href="/statisch/stil.css">
+<link rel="stylesheet" href="/statisch/zentrale.css">
+<link rel="icon" href="/statisch/zeichen.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="sprung" href="#hauptinhalt">Zum Inhalt</a>
+<div class="app">
+  <header class="kopfzeile">
+    <button type="button" class="symbolknopf" id="menueknopf" aria-label="Menü">☰</button>
+    <a class="marke" href="/"><img src="/statisch/zeichen.svg" alt="" width="22" height="22">Lendr-Zentrale</a>
+  </header>
+  <aside class="seitenleiste" id="seitenleiste">
+    <button type="button" class="symbolknopf aufklappen" data-leiste-umschalten title="Seitenleiste zeigen (Strg+\)" aria-label="Seitenleiste zeigen">»</button>
+    <div class="leistenkopf">
+      <a class="marke" href="/"><img src="/statisch/zeichen.svg" alt="" width="22" height="22">Lendr-Zentrale</a>
+      <button type="button" class="symbolknopf" id="leiste-zu" data-leiste-umschalten title="Seitenleiste einklappen (Strg+\)" aria-label="Seitenleiste einklappen">«</button>
+    </div>
+    <nav class="leistenmenue" aria-label="Hauptmenü">
+      <a href="#verbund" data-seite="verbund">Verbund</a>
+      <a href="#rechner" data-seite="rechner">Rechner</a>
+      <a href="#modelle" data-seite="modelle">Modelle</a>
+      <a href="#protokoll" data-seite="protokoll">Protokoll</a>
+      <div class="leistentitel">Verwaltung</div>
+      <a href="/sso/konten">Anmeldung und Konten</a>
+    </nav>
+    <div class="leistenfuss">
+      <button type="button" class="konto-knopf" id="kontoknopf" aria-haspopup="true" aria-expanded="false">
+        <span class="kuerzel" id="kuerzel" aria-hidden="true" hidden></span><span class="konto-name" id="kontoname">Darstellung</span><span class="konto-pfeil">▾</span>
+      </button>
+      <div class="konto-menue" id="kontomenue" hidden>
+        <div class="konto-menue-titel">Grundton</div>
+        <div class="wahl" data-toene></div>
+        <div class="konto-menue-titel">Akzent</div>
+        <div class="wahl" data-akzente></div>
+        <a class="konto-menue-zeile" href="/sso/abmelden" id="abmelden" hidden>Abmelden</a>
+      </div>
+    </div>
+    <div class="leiste-kante" title="Ziehen ändert die Breite, Doppelklick setzt sie zurück"></div>
+  </aside>
+  <div class="inhalt">
+    <main id="hauptinhalt" tabindex="-1">
+      <div id="meldung" role="status" hidden></div>
+      <div id="seite"><p class="muted">Lädt …</p></div>
+    </main>
+  </div>
+</div>
+<script src="/statisch/app.js"></script>
+</body>
+</html>

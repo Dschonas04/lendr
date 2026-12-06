@@ -1,0 +1,417 @@
+// Lendr-Zentrale: Weboberfläche auf dem llama.cpp-Server. Findet Lendr-Rechner im Netz,
+// schaltet ihre Freigabe, stellt sie ein und baut daraus den Verbund für llama-server.
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web
+var webDateien embed.FS
+
+var version = "dev"
+
+type Konfig struct {
+	Adresse      string
+	Daten        string
+	LlamaURL     string
+	ModellOrdner string
+	VerbundIni   string
+	Dienst       string
+	RPCKopf      string
+	Build        string
+}
+
+func umgebung(name, vorgabe string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return vorgabe
+}
+
+type Zentrale struct {
+	cfg        Konfig
+	daten      *Daten
+	lagen      Lagen
+	suche      Suche
+	lader      *Lader
+	sso        *SSO
+	anwendenMu sync.Mutex
+	server     struct{ Build, RPCProtokoll string }
+	serverMu   sync.RWMutex
+	serverLage *ServerLage
+	meldMu     sync.Mutex
+	meldungen  []string
+}
+
+func (z *Zentrale) melden(text string) {
+	log.Print(text)
+	z.meldMu.Lock()
+	defer z.meldMu.Unlock()
+	z.meldungen = append(z.meldungen, time.Now().Format("02.01. 15:04:05")+"  "+text)
+	if len(z.meldungen) > 200 {
+		z.meldungen = z.meldungen[len(z.meldungen)-200:]
+	}
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println("Lendr-Zentrale", version)
+		return
+	}
+	cfg := Konfig{
+		Adresse:      umgebung("ZENTRALE_ADRESSE", "127.0.0.1:28430"),
+		Daten:        umgebung("ZENTRALE_DATEN", "/var/lib/lendr-zentrale"),
+		LlamaURL:     strings.TrimRight(umgebung("LLAMA_URL", "http://127.0.0.1:31434"), "/"),
+		ModellOrdner: umgebung("LLAMA_MODELLE", "/srv/llama/models"),
+		VerbundIni:   umgebung("VERBUND_INI", "/srv/llama/verbund.ini"),
+		Dienst:       umgebung("LLAMA_DIENST", "llama-server"),
+		RPCKopf:      umgebung("LLAMA_RPC_KOPF", ""),
+		Build:        umgebung("LLAMA_BUILD", ""),
+	}
+	daten, err := datenLaden(cfg.Daten)
+	if err != nil {
+		log.Fatal(err)
+	}
+	z := &Zentrale{cfg: cfg, daten: daten, lader: &Lader{ordner: cfg.ModellOrdner}}
+	z.server.Build = cfg.Build
+	z.server.RPCProtokoll = rpcProtokollLesen(cfg.RPCKopf)
+	z.sso = NeuesSSO("Lendr-Zentrale", cfg.Daten+"/sso.json", "ZENTRALE_SSO_AUS")
+	z.sso.Frei = []string{"/statisch/"}
+
+	go z.suche.laufen()
+	go func() {
+		for {
+			z.abfragen()
+			z.serverAbfragen()
+			time.Sleep(4 * time.Second)
+		}
+	}()
+	go z.automatisch()
+
+	log.Printf("Lendr-Zentrale %s auf %s", version, cfg.Adresse)
+	srv := &http.Server{Addr: cfg.Adresse, Handler: z.wege(), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}
+
+func (z *Zentrale) wege() http.Handler {
+	m := http.NewServeMux()
+	statisch, _ := fs.Sub(webDateien, "web")
+	m.Handle("GET /statisch/", http.StripPrefix("/statisch/", http.FileServer(http.FS(statisch))))
+	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		roh, _ := webDateien.ReadFile("web/index.html")
+		_, _ = w.Write(roh)
+	})
+	z.sso.Wege(m, nil)
+
+	m.HandleFunc("GET /api/lage", z.lage)
+	m.HandleFunc("POST /api/geraete", z.aenderung(z.koppeln))
+	m.HandleFunc("DELETE /api/geraete/{id}", z.aenderung(z.entkoppeln))
+	m.HandleFunc("POST /api/geraete/{id}/freigabe", z.aenderung(z.freigabe))
+	m.HandleFunc("POST /api/geraete/{id}/einstellungen", z.aenderung(z.geraetEinstellen))
+	m.HandleFunc("POST /api/geraete/{id}/verbund", z.aenderung(z.imVerbund))
+	m.HandleFunc("POST /api/modelle", z.aenderung(z.modellDazu))
+	m.HandleFunc("DELETE /api/modelle/{name}", z.aenderung(z.modellWeg))
+	m.HandleFunc("POST /api/verbund/anwenden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
+		return z.anwenden("Von Hand", true)
+	}))
+	m.HandleFunc("POST /api/verbund/automatisch", z.aenderung(z.automatikSetzen))
+	m.HandleFunc("POST /api/laden", z.aenderung(z.ladenStarten))
+	m.HandleFunc("DELETE /api/laden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
+		z.lader.abbrechen()
+		return nil
+	}))
+	return sicherheit(z.sso.Schutz(m))
+}
+
+func sicherheit(n http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		n.ServeHTTP(w, r)
+	})
+}
+
+func json200(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fehler(w http.ResponseWriter, code int, text string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"fehler": text})
+}
+
+// aenderung: nur aus der eigenen Seite (eigener Kopf, den fremde Seiten ohne CORS nicht
+// setzen dürfen), danach die neue Lage zurück.
+func (z *Zentrale) aenderung(f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Zentrale") != "1" {
+			fehler(w, http.StatusForbidden, "nur aus der Zentrale")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := f(w, r); err != nil {
+			fehler(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		z.lage(w, r)
+	}
+}
+
+func lesenJSON(r *http.Request, ziel any) error {
+	roh, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	if len(roh) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(roh, ziel); err != nil {
+		return errors.New("Eingabe unlesbar")
+	}
+	return nil
+}
+
+type geraetAnsicht struct {
+	Geraet
+	Schluessel bool `json:"schluessel"`
+	Lage
+}
+
+func (z *Zentrale) lage(w http.ResponseWriter, r *http.Request) {
+	d := z.daten.lesen()
+	var geraete []geraetAnsicht
+	for _, g := range d.Geraete {
+		geraete = append(geraete, geraetAnsicht{Geraet: g, Schluessel: g.Schluessel != "", Lage: z.lagen.holen(g.ID)})
+	}
+	// Gefunden, aber noch nicht gekoppelt.
+	var neu []Fund
+	for _, f := range z.suche.lesen() {
+		if !slices.ContainsFunc(d.Geraete, func(g Geraet) bool { return g.Adresse == f.Adresse && g.Port == f.Port }) {
+			neu = append(neu, f)
+		}
+	}
+	z.serverMu.RLock()
+	s := z.serverLage
+	z.serverMu.RUnlock()
+	z.meldMu.Lock()
+	meldungen := slices.Clone(z.meldungen)
+	z.meldMu.Unlock()
+	slices.Reverse(meldungen)
+	nutzer, _ := z.sso.Wer(r)
+	json200(w, map[string]any{
+		"version":     version,
+		"geraete":     geraete,
+		"gefunden":    neu,
+		"server":      s,
+		"modelle":     d.Modelle,
+		"automatisch": d.Automatisch,
+		"angewendet":  d.Angewendet,
+		"geplant":     z.rpcListe(),
+		"laden":       z.lader.lesen(),
+		"meldungen":   meldungen,
+		"nutzer":      nutzer,
+		"geschuetzt":  z.sso.Geschuetzt(),
+	})
+}
+
+func (z *Zentrale) koppeln(w http.ResponseWriter, r *http.Request) error {
+	var e struct {
+		Name, Adresse, Schluessel string
+		Port                      int
+	}
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	e.Adresse, e.Schluessel, e.Name = strings.TrimSpace(e.Adresse), strings.TrimSpace(e.Schluessel), strings.TrimSpace(e.Name)
+	if e.Port == 0 {
+		e.Port = 50053
+	}
+	if net.ParseIP(e.Adresse) == nil {
+		return errors.New("Adresse bitte als IP angeben (z. B. 10.0.0.7)")
+	}
+	if len(e.Schluessel) < 32 {
+		return errors.New("Schlüssel fehlt: in Lendr unter Einstellungen, Fernverwaltung, Kopieren")
+	}
+	g := Geraet{ID: neueID(), Name: e.Name, Adresse: e.Adresse, Port: e.Port, Schluessel: e.Schluessel, ImVerbund: true}
+	st, err := anfrage(g, http.MethodGet, "/api/zustand", nil)
+	if err != nil {
+		return err
+	}
+	if g.Name == "" {
+		g.Name = st.Rechner
+	}
+	z.lagen.setzen(g.ID, st, nil)
+	z.melden("Gekoppelt: " + g.Name + " (" + g.Adresse + ")")
+	return z.daten.aendern(func(d *datenInhalt) error {
+		if slices.ContainsFunc(d.Geraete, func(x Geraet) bool { return x.Adresse == g.Adresse && x.Port == g.Port }) {
+			return errors.New("dieser Rechner ist schon gekoppelt")
+		}
+		d.Geraete = append(d.Geraete, g)
+		return nil
+	})
+}
+
+func (z *Zentrale) entkoppeln(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	z.lagen.vergessen(id)
+	return z.daten.aendern(func(d *datenInhalt) error {
+		d.Geraete = slices.DeleteFunc(d.Geraete, func(g Geraet) bool { return g.ID == id })
+		return nil
+	})
+}
+
+func (z *Zentrale) geraetAus(r *http.Request) (Geraet, error) {
+	g, ok := z.daten.geraet(r.PathValue("id"))
+	if !ok {
+		return g, errors.New("Rechner unbekannt")
+	}
+	return g, nil
+}
+
+func (z *Zentrale) freigabe(w http.ResponseWriter, r *http.Request) error {
+	g, err := z.geraetAus(r)
+	if err != nil {
+		return err
+	}
+	var e struct{ An bool }
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	st, err := anfrage(g, http.MethodPost, "/api/freigabe", map[string]bool{"an": e.An})
+	z.lagen.setzen(g.ID, st, err)
+	if err == nil {
+		z.melden(fmt.Sprintf("%s: Freigabe %s", g.Name, map[bool]string{true: "an", false: "aus"}[e.An]))
+	}
+	return err
+}
+
+func (z *Zentrale) geraetEinstellen(w http.ResponseWriter, r *http.Request) error {
+	g, err := z.geraetAus(r)
+	if err != nil {
+		return err
+	}
+	var e map[string]any
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	erlaubt := map[string]bool{"build": true, "variante": true, "geraete": true, "wach_halten": true}
+	for k := range e {
+		if !erlaubt[k] {
+			return fmt.Errorf("unbekannte Einstellung %q", k)
+		}
+	}
+	st, err := anfrage(g, http.MethodPost, "/api/einstellungen", e)
+	z.lagen.setzen(g.ID, st, err)
+	if err == nil {
+		z.melden(g.Name + ": Einstellungen geändert")
+	}
+	return err
+}
+
+func (z *Zentrale) imVerbund(w http.ResponseWriter, r *http.Request) error {
+	var e struct{ An bool }
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	return z.daten.aendern(func(d *datenInhalt) error {
+		for i := range d.Geraete {
+			if d.Geraete[i].ID == id {
+				d.Geraete[i].ImVerbund = e.An
+				return nil
+			}
+		}
+		return errors.New("Rechner unbekannt")
+	})
+}
+
+func (z *Zentrale) modellDazu(w http.ResponseWriter, r *http.Request) error {
+	var m Modell
+	if err := lesenJSON(r, &m); err != nil {
+		return err
+	}
+	m.Name = strings.ToLower(strings.TrimSpace(m.Name))
+	if !modellName.MatchString(m.Name) {
+		return errors.New("Name: Kleinbuchstaben, Ziffern, Punkt, Strich, ohne Doppelpunkt")
+	}
+	if !slices.ContainsFunc(modellDateien(z.cfg.ModellOrdner), func(d ModellDatei) bool { return d.Pfad == m.Datei }) {
+		return errors.New("Datei liegt nicht im Modellordner")
+	}
+	if m.Kontext < 0 || m.Kontext > 1<<20 {
+		return errors.New("Kontext ungültig")
+	}
+	z.serverMu.RLock()
+	if s := z.serverLage; s != nil {
+		for _, x := range s.Modelle {
+			if x.ID == m.Name && !x.Verbund {
+				z.serverMu.RUnlock()
+				return errors.New("diesen Namen hat schon ein Modell des Servers")
+			}
+		}
+	}
+	z.serverMu.RUnlock()
+	if err := z.daten.aendern(func(d *datenInhalt) error {
+		if slices.ContainsFunc(d.Modelle, func(x Modell) bool { return x.Name == m.Name }) {
+			return errors.New("Name schon vergeben")
+		}
+		d.Modelle = append(d.Modelle, m)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return z.anwenden("Modell "+m.Name+" dazu", true)
+}
+
+func (z *Zentrale) modellWeg(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	if err := z.daten.aendern(func(d *datenInhalt) error {
+		d.Modelle = slices.DeleteFunc(d.Modelle, func(m Modell) bool { return m.Name == name })
+		return nil
+	}); err != nil {
+		return err
+	}
+	return z.anwenden("Modell "+name+" entfernt", true)
+}
+
+func (z *Zentrale) automatikSetzen(w http.ResponseWriter, r *http.Request) error {
+	var e struct{ An bool }
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	return z.daten.aendern(func(d *datenInhalt) error { d.Automatisch = e.An; return nil })
+}
+
+func (z *Zentrale) ladenStarten(w http.ResponseWriter, r *http.Request) error {
+	var e struct{ Adresse string }
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	if err := z.lader.starten(e.Adresse); err != nil {
+		return err
+	}
+	z.melden("Download gestartet: " + strconv.Quote(z.lader.lesen().Datei))
+	return nil
+}

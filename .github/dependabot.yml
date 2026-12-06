@@ -7,6 +7,10 @@ updates:
     groups:
       abhaengigkeiten:
         patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /zentrale
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

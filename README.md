@@ -77,6 +77,56 @@ llama-server -m modell.gguf -ngl 999 --rpc 192.168.1.20:50052,192.168.1.21:50052
 llama.cpp verteilt die Schichten nach freiem Grafikspeicher. Rechner im WLAN bremsen dabei
 spürbar, ein Kabel lohnt sich.
 
+## Lendr-Zentrale
+
+Statt die `--rpc`-Zeile von Hand zu pflegen, läuft auf dem Server die Lendr-Zentrale, eine
+Weboberfläche:
+
+<p align="center"><img src="docs/zentrale.png" width="720" alt="Lendr-Zentrale: Verbund"></p>
+
+- **Findet Lendr-Rechner im Netz** (mDNS) und koppelt sie mit dem Schlüssel aus Lendr.
+- **Steuert die Rechner:** Freigabe an und aus, Build, Fassung, Geräte, wach halten.
+- **Baut den Verbund:** Modelle, die über alle Karten laufen sollen, nimmt man in den
+  Verbund. Die Zentrale schreibt dafür eine `verbund.ini` mit `rpc = ...` je Modell und
+  startet llama-server neu. Geht ein Rechner an oder aus, passt sie das selbst an
+  (abschaltbar). Die übrigen Modelle des Servers bleiben auf seinen eigenen Karten.
+- **Lädt Modelle** von Hugging Face, auch in Teile geteilte.
+- **Anmeldung** per OpenID Connect (Keycloak & Co.) oder eigenen Konten.
+
+### Einrichten
+
+1. In Lendr unter Einstellungen **Fernverwaltung** einschalten. Lendr lauscht dann zusätzlich
+   auf Port 50053, nur für die erlaubten Server.
+2. Auf dem Server `lendr-zentrale-linux-amd64` aus den Releases nach
+   `/usr/local/bin/lendr-zentrale` legen und als Dienst starten (Beispiel unten).
+3. llama-server im Router-Betrieb mit einer Voreinstellungsdatei, an die `verbund.ini`
+   angehängt wird:
+
+   ```ini
+   # in der Unit von llama-server
+   ExecStartPre=/bin/sh -c 'cat /srv/llama/modelle.ini /srv/llama/verbund.ini > /srv/llama/gesamt.ini'
+   ExecStart=/opt/llama.cpp/llama-server --models-preset /srv/llama/gesamt.ini ...
+   ```
+
+4. Die Zentrale lauscht auf `127.0.0.1:28430`. Davor gehört ein Proxy mit TLS. In der
+   Zentrale unter **Rechner** den gefundenen Rechner mit seinem Schlüssel koppeln, unter
+   **Modelle** ein Modell in den Verbund nehmen.
+
+```ini
+[Service]
+Environment=ZENTRALE_ADRESSE=127.0.0.1:28430
+Environment=LLAMA_URL=http://127.0.0.1:8080
+Environment=LLAMA_MODELLE=/srv/llama/models
+Environment=VERBUND_INI=/srv/llama/verbund.ini
+Environment=LLAMA_BUILD=b13019
+Environment=LLAMA_RPC_KOPF=/opt/llama.cpp-src/ggml/include/ggml-rpc.h
+ExecStart=/usr/local/bin/lendr-zentrale
+StateDirectory=lendr-zentrale
+```
+
+Die Zentrale läuft als root, weil sie llama-server neu startet. `ZENTRALE_SSO_AUS=1` hebt
+die Anmeldung auf, falls man sich ausgesperrt hat.
+
 ## Was bringt das?
 
 Die Leitung bremst: jede Schicht auf dem geliehenen Rechner kostet eine Netzwerk-Runde. Mit
@@ -96,6 +146,10 @@ Messung im Heimnetz (1 Gbit/s), gemma4 26B A4B, nur die geliehene RTX 5080 über
 - Die Verbindung zwischen Server und Lendr ist nicht verschlüsselt und hat keine Anmeldung,
   geschützt wird nur über die Absenderadresse. Lendr gehört deshalb in ein vertrauenswürdiges
   Heimnetz, nicht ins Internet.
+- Die Fernverwaltung (aus, bis man sie einschaltet) nimmt nur Anfragen der erlaubten Server
+  an, signiert mit HMAC-SHA256. Der Schlüssel geht nie über die Leitung, jede Signatur gilt
+  einmal und höchstens 60 Sekunden. Mitlesen kann man im Heimnetz trotzdem, verschlüsselt ist
+  die Verbindung nicht.
 - Der RPC-Dienst lauscht intern auf `127.0.0.1`. Programme, die auf demselben Rechner laufen,
   können ihn erreichen. Wer dort schon Programme ausführt, hat die Grafikkarte aber ohnehin.
 

@@ -14,6 +14,7 @@ mod einstellungen;
 mod hintergrund;
 mod llama;
 mod oberflaeche;
+mod verwaltung;
 mod wach;
 mod zugang;
 
@@ -79,10 +80,19 @@ fn ohne_fenster() {
     #[cfg(windows)]
     konsole_anhaengen();
     let e = einstellungen::Einstellungen::laden();
-    let mut d = dienst::Dienst::neu();
+    let d = dienst::Dienst::neu();
     d.zustand.lock().unwrap().ausgabe_konsole = true;
+    let zustand = d.zustand.clone();
+    let d = Arc::new(std::sync::Mutex::new(d));
+    let _verwaltung = if e.fernverwaltung {
+        verwaltung::Verwaltung::starten(d.clone(), zustand.clone())
+            .map_err(|f| dienst::log(&zustand, f))
+            .ok()
+    } else {
+        None
+    };
     dienst::log(
-        &d.zustand,
+        &zustand,
         format!(
             "Lendr {} ohne Fenster, Port {}",
             env!("CARGO_PKG_VERSION"),
@@ -90,13 +100,15 @@ fn ohne_fenster() {
         ),
     );
     for a in dienst::eigene_adressen() {
-        dienst::log(&d.zustand, format!("Auf dem Server: --rpc {a}:{}", e.port));
+        dienst::log(&zustand, format!("Auf dem Server: --rpc {a}:{}", e.port));
     }
-    d.starten(e);
-    while d.laeuft() {
+    let fern = e.fernverwaltung;
+    d.lock().unwrap().starten(e);
+    // Mit Fernverwaltung weiterlaufen, auch wenn die Zentrale die Freigabe beendet.
+    while fern || d.lock().unwrap().laeuft() {
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
-    if let dienst::Phase::Fehler(f) = &d.zustand.lock().unwrap().phase {
+    if let dienst::Phase::Fehler(f) = &zustand.lock().unwrap().phase {
         eprintln!("Fehler: {f}");
         std::process::exit(1);
     }

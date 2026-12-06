@@ -61,6 +61,10 @@ pub struct Einstellungen {
     pub autostart: bool,
     /// Freigabe beim Öffnen sofort starten.
     pub sofort_freigeben: bool,
+    /// Steuerung durch die Lendr-Zentrale erlauben (Port = `port + 1`).
+    pub fernverwaltung: bool,
+    /// Geheimer Schlüssel für die Zentrale, wird nie übertragen, nur zum Signieren benutzt.
+    pub schluessel: String,
 }
 
 impl Default for Einstellungen {
@@ -74,6 +78,8 @@ impl Default for Einstellungen {
             wach_halten: true,
             autostart: false,
             sofort_freigeben: false,
+            fernverwaltung: false,
+            schluessel: String::new(),
         }
     }
 }
@@ -98,10 +104,19 @@ fn datei() -> PathBuf {
 
 impl Einstellungen {
     pub fn laden() -> Self {
-        std::fs::read(datei())
+        let mut e: Self = std::fs::read(datei())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if e.schluessel.len() < 32 {
+            e.schluessel = neuer_schluessel();
+            let _ = e.speichern();
+        }
+        e
+    }
+
+    pub fn verwaltungs_port(&self) -> u16 {
+        self.port.wrapping_add(1)
     }
 
     pub fn speichern(&self) -> std::io::Result<()> {
@@ -110,6 +125,13 @@ impl Einstellungen {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(tmp, datei())
     }
+}
+
+/// 32 zufällige Bytes als Hex.
+pub fn neuer_schluessel() -> String {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).expect("Zufall");
+    hex::encode(b)
 }
 
 #[cfg(test)]

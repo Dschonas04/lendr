@@ -1,3 +1,4 @@
 target/
 *.tmp
 packaging/windows/Lendr-Setup.exe
+zentrale/lendr-zentrale

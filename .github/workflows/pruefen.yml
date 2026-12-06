@@ -33,3 +33,18 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+
+  zentrale:
+    runs-on: ubuntu-latest
+    container: golang:1.27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Zentrale prüfen
+        working-directory: zentrale
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...

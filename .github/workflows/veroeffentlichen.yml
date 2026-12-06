@@ -86,9 +86,31 @@ jobs:
           name: macos
           path: aus/Lendr.dmg
 
+  zentrale:
+    runs-on: ubuntu-latest
+    container: golang:1.27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prüfen und bauen
+        working-directory: zentrale
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          V="${GITHUB_REF_NAME#v}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$V" -o ../lendr-zentrale-linux-amd64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=$V" -o ../lendr-zentrale-linux-arm64 .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zentrale
+          path: lendr-zentrale-linux-*
+
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, macos]
+    needs: [windows, macos, zentrale]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -98,7 +120,7 @@ jobs:
           path: aus
           merge-multiple: true
       - name: Prüfsummen
-        run: cd aus && sha256sum Lendr-Setup.exe Lendr.exe Lendr.dmg > SHA256SUMS
+        run: cd aus && sha256sum Lendr-Setup.exe Lendr.exe Lendr.dmg lendr-zentrale-linux-amd64 lendr-zentrale-linux-arm64 > SHA256SUMS
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -115,4 +137,6 @@ jobs:
             aus/Lendr-Setup.exe
             aus/Lendr.exe
             aus/Lendr.dmg
+            aus/lendr-zentrale-linux-amd64
+            aus/lendr-zentrale-linux-arm64
             aus/SHA256SUMS
