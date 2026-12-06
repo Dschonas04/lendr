@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -413,4 +414,26 @@ func (s *SSO) kontoLoeschen(w http.ResponseWriter, r *http.Request) {
 		text += " Es gibt kein Konto mehr und SSO ist aus: " + s.App + " ist jetzt ohne Anmeldung offen."
 	}
 	http.Redirect(w, r, "/sso/konten?gut=1&meldung="+url.QueryEscape(text), http.StatusSeeOther)
+}
+
+// erstesKonto: ohne SSO und ohne Konto wäre die App offen. Beim ersten Start deshalb ein
+// Konto „admin“ mit Zufallspasswort anlegen; das Passwort steht nur in erstes-passwort.txt
+// (0600) im Datenordner, nicht im Protokoll. ZENTRALE_ERSTKONTO=aus schaltet das ab.
+func erstesKonto(s *SSO, ordner string) {
+	if s.Geschuetzt() || os.Getenv("ZENTRALE_ERSTKONTO") == "aus" {
+		return
+	}
+	b := ssoZufallsBytes(15)
+	passwort := base64.RawURLEncoding.EncodeToString(b)
+	s.mu.Lock()
+	s.konten = append(s.konten, ssoKonto{Name: "admin", Hash: ssoPasswortHash(passwort)})
+	err := s.sichern()
+	s.mu.Unlock()
+	if err != nil {
+		log.Printf("sso: erstes Konto nicht gespeichert: %v", err)
+		return
+	}
+	datei := ordner + "/erstes-passwort.txt"
+	_ = os.WriteFile(datei, []byte("Benutzer: admin\nPasswort: "+passwort+"\n"), 0o600)
+	log.Printf("sso: erstes Konto „admin“ angelegt, Passwort in %s (nach dem Anmelden ändern)", datei)
 }

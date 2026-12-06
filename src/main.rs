@@ -9,10 +9,12 @@
 //!                          geöffnet wird (Start beim Hochfahren über die Aufgabenplanung)
 //!   lendr --hochfahren an|aus <benutzer>   Aufgabe dafür einrichten (als Administrator)
 //!   lendr --koppeln <adr>  mit einer Lendr-Zentrale koppeln (Code dort bestätigen)
+//!   lendr --einladung <datei>  Einladung aus einem Zentrale-Download übernehmen und beitreten
 //!   lendr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
 
 mod aktualisierung;
 mod autostart;
+mod beitritt;
 mod dienst;
 mod einstellungen;
 mod hintergrund;
@@ -98,7 +100,9 @@ fn ohne_fenster(agent: bool) {
     d.zustand.lock().unwrap().ausgabe_konsole = true;
     let zustand = d.zustand.clone();
     let d = Arc::new(std::sync::Mutex::new(d));
-    let _verwaltung = if e.fernverwaltung {
+    // Als Agent immer lauschen: nach einem Beitritt gilt die Fernverwaltung sofort (die
+    // Einstellungen liest sie bei jeder Anfrage neu, vorher lehnt sie alles ab).
+    let _verwaltung = if e.fernverwaltung || agent {
         verwaltung::Verwaltung::starten(d.clone(), zustand.clone())
             .map_err(|f| dienst::log(&zustand, f))
             .ok()
@@ -116,7 +120,9 @@ fn ohne_fenster(agent: bool) {
     for a in dienst::eigene_adressen() {
         dienst::log(&zustand, format!("Auf dem Server: --rpc {a}:{}", e.port));
     }
-    let fern = e.fernverwaltung;
+    let z2 = zustand.clone();
+    beitritt::beim_start(move |t| dienst::log(&z2, t));
+    let fern = agent || e.fernverwaltung || e.einladung.is_some();
     if let Some(l) = platz {
         let d2 = d.clone();
         hintergrund::agent_weichen(l, move || {
@@ -155,8 +161,9 @@ fn main() {
         ohne_fenster(true);
         return;
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(i) = args.iter().position(|a| a == "--hochfahren") {
+        #[cfg(windows)]
         konsole_anhaengen();
         let an = args.get(i + 1).map(String::as_str) == Some("an");
         let benutzer = args
@@ -214,6 +221,26 @@ fn main() {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--einladung") {
+        #[cfg(windows)]
+        konsole_anhaengen();
+        let pfad = std::path::PathBuf::from(args.get(i + 1).cloned().unwrap_or_default());
+        let Some(x) = beitritt::aus_datei(&pfad) else {
+            eprintln!("Keine Einladung in {}", pfad.display());
+            std::process::exit(2);
+        };
+        beitritt::aufnehmen(x.clone());
+        match beitritt::beitreten(&x) {
+            Ok(z) => println!("Beigetreten: {} ({})", z.name, z.adresse),
+            // Bleibt offen und wird beim nächsten Start wieder versucht.
+            Err(beitritt::Fehler::Spaeter(f)) => println!("Später nochmal: {f}"),
+            Err(beitritt::Fehler::Endgueltig(f)) => {
+                eprintln!("Einladung: {f}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--version") {
         println!("Lendr {}", env!("CARGO_PKG_VERSION"));
         return;
@@ -231,6 +258,15 @@ fn main() {
         .cloned()
         .unwrap_or_default();
     // Nur eine Instanz: ein zweiter Start holt das vorhandene Fenster nach vorn.
+    // Linux ohne Bildschirm (Server, SSH): gleich als Agent laufen.
+    #[cfg(target_os = "linux")]
+    if bild.is_none()
+        && std::env::var_os("DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+    {
+        ohne_fenster(true);
+        return;
+    }
     let instanz = if bild.is_none() {
         match hintergrund::einzige_instanz() {
             Some(l) => Some(l),

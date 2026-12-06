@@ -164,8 +164,41 @@
     }).join("") + "</div>";
   }
 
+  function datum(t) {
+    if (!t || t.indexOf("0001-") === 0) return "";
+    var d = new Date(t);
+    return d.toLocaleDateString("de-DE") + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function agentenKarte() {
+    var z = lage.zentrale;
+    if (!z) return "";
+    var knoepfe = (z.dateien || []).map(function (d) {
+      if (d.stand === "bereit") return '<a class="knopf primaer klein" href="/herunterladen/' + esc(d.system) + '">' + esc(d.titel) + "</a>";
+      return '<span class="knopf klein" title="' + esc(d.stand) + '" style="opacity:.55">' + esc(d.titel) + " (" + esc(d.stand) + ")</span>";
+    }).join(" ");
+    var tls = z.tls && z.tls.aktiv
+      ? "HTTPS mit X25519MLKEM768" + (z.tls.nur_pq ? " (nur PQ)" : "") + ", Zertifikat SHA-256 " + esc(z.tls.fingerabdruck.slice(0, 16)) + "…" + (z.tls.eigenes ? "" : " (selbst erzeugt)")
+      : "HTTPS über den Proxy davor";
+    var h = '<details class="karte" style="margin-bottom:18px" id="d-agenten"' + (offen["d-agenten"] === false ? "" : " open") + "><summary><strong>Agenten herunterladen</strong></summary>" +
+      '<p class="muted klein">Jeder Download enthält eine eigene Einladung (7 Tage, ein Rechner). Lendr installieren und starten genügt: es findet diese Zentrale, beide weisen sich gegenseitig nach und der Rechner erscheint unten. Unter macOS die Datei Lendr-Einladung.lendr neben Lendr.app lassen oder ins Lendr-Fenster ziehen.</p>' +
+      '<div class="knoepfe" style="flex-wrap:wrap">' + knoepfe + "</div>" +
+      '<p class="muted klein">Identität der Zentrale: ML-DSA-65, Fingerabdruck <code>' + esc((z.fingerabdruck || "").slice(0, 16)) + "</code> · Beitritt mit X25519 + ML-KEM-768 · " + tls + "</p>";
+    var e = (z.einladungen || []).slice(0, 8);
+    if (e.length) {
+      h += "<table><tr><th>Einladung</th><th>System</th><th>Erstellt</th><th>Status</th><th></th></tr>" + e.map(function (x) {
+        var st = x.status === "benutzt" ? '<span class="pille gut">benutzt von ' + esc(x.rechner) + "</span>"
+          : x.status === "offen" ? '<span class="pille info">offen bis ' + esc(datum(x.bis)) + "</span>"
+          : '<span class="pille">' + esc(x.status) + "</span>";
+        return "<tr><td><code>" + esc(x.id.slice(0, 8)) + "</code></td><td>" + esc(x.system) + "</td><td>" + esc(datum(x.erstellt)) + (x.von ? " · " + esc(x.von) : "") + "</td><td>" + st + "</td><td>" +
+          (x.status === "offen" ? '<button class="klein gefahr" data-widerrufen="' + esc(x.id) + '">Widerrufen</button>' : "") + "</td></tr>";
+      }).join("") + "</table>";
+    }
+    return h + "</details>";
+  }
+
   function seiteRechner() {
-    var h = '<div class="leiste"><h1>Rechner</h1></div>' + anfragenKarten();
+    var h = '<div class="leiste"><h1>Rechner</h1></div>' + anfragenKarten() + agentenKarte();
     var gefunden = lage.gefunden || [];
     if (gefunden.length) {
       h += "<h2>Im Netz gefunden</h2><div class=\"raster\">" + gefunden.map(function (f, i) {
@@ -178,7 +211,7 @@
     h += "<h2>Gekoppelt</h2>";
     var geraete = lage.geraete || [];
     if (!geraete.length) {
-      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>In Lendr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Lendr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
+      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>Am einfachsten oben Lendr herunterladen und auf dem Rechner starten. Oder in Lendr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Lendr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
     } else {
       h += '<div class="raster">' + geraete.map(rechnerKarte).join("") + "</div>";
     }
@@ -301,6 +334,7 @@
     if (!t || !el("seite").contains(t)) return;
     var d = t.dataset;
     if (d.anfrage) aktion("POST", "/api/anfragen/" + d.anfrage, { ok: d.ok === "true" }, d.ok === "true" ? "Gekoppelt" : "Abgelehnt", t);
+    else if (d.widerrufen) { if (confirm("Einladung widerrufen? Der Download funktioniert dann nicht mehr.")) aktion("DELETE", "/api/einladungen/" + d.widerrufen, undefined, "Widerrufen", t); }
     else if (t.id === "anwenden") aktion("POST", "/api/verbund/anwenden", undefined, "Übernommen, llama-server startet neu", t);
     else if (d.freigabe) aktion("POST", "/api/geraete/" + d.freigabe + "/freigabe", { an: d.an === "true" }, d.an === "true" ? "Freigabe gestartet" : "Freigabe beendet", t);
     else if (d.entkoppeln) { if (confirm("Rechner aus der Zentrale entfernen?")) aktion("DELETE", "/api/geraete/" + d.entkoppeln, undefined, "Entfernt", t); }

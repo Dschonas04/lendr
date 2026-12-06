@@ -11,9 +11,14 @@ package main
 // Damit niemand dazwischen seine Schlüssel so lange würfelt, bis beide Codes gleich sind,
 // sagt Lendr seinen öffentlichen Schlüssel zuerst nur als Hash zu, bekommt dann den der
 // Zentrale und legt seinen erst danach offen (wie der Zahlenvergleich bei Bluetooth).
+//
+// Post-Quantum (ab 1.5.0): Lendr schickt neben X25519 einen ML-KEM-768-Schlüssel mit, die
+// Zentrale kapselt dazu ein zweites Geheimnis. Der Schlüssel hängt von beiden ab (hybrid),
+// ein Quantenrechner, der X25519 bricht, kommt also nicht an ihn heran.
 
 import (
 	"crypto/ecdh"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -114,6 +119,7 @@ func (z *Zentrale) agentenWege() http.Handler {
 	m.HandleFunc("POST /api/koppeln", z.koppelAnfrage)
 	m.HandleFunc("POST /api/koppeln/{id}/offenlegen", z.koppelOffenlegen)
 	m.HandleFunc("GET /api/koppeln/{id}", z.koppelStand)
+	m.HandleFunc("POST /api/beitreten", z.beitreten)
 	m.HandleFunc("GET /api/kopf", func(w http.ResponseWriter, r *http.Request) {
 		json200(w, map[string]string{"lendr_zentrale": version, "name": kopfName()})
 	})
@@ -158,7 +164,7 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 	k.Rechner = strings.TrimSpace(k.Rechner)
 	zusage, err := hex.DecodeString(k.Zusage)
 	if err != nil || len(zusage) != 32 || !rechnerMuster.MatchString(k.Rechner) || k.Port < 1024 || k.Port > 65535 || len(k.Version) > 20 {
-		fehler(w, http.StatusBadRequest, "Anfrage ungültig (Lendr ab 1.3.1 nötig)")
+		fehler(w, http.StatusBadRequest, "Anfrage ungültig (Lendr ab 1.5.0 nötig)")
 		return
 	}
 	eigen, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -195,14 +201,23 @@ func (z *Zentrale) koppelAnfrage(w http.ResponseWriter, r *http.Request) {
 func (z *Zentrale) koppelOffenlegen(w http.ResponseWriter, r *http.Request) {
 	var k struct {
 		Oeffentlich string `json:"oeffentlich"`
+		MLKEM       string `json:"mlkem"`
 	}
-	roh, err := io.ReadAll(io.LimitReader(r.Body, 1024))
+	roh, err := io.ReadAll(io.LimitReader(r.Body, 8192))
 	if err != nil || json.Unmarshal(roh, &k) != nil {
 		fehler(w, http.StatusBadRequest, "Anfrage unlesbar")
 		return
 	}
+	if k.MLKEM == "" {
+		fehler(w, http.StatusBadRequest, "Lendr ab 1.5.0 nötig (Post-Quantum-Kopplung)")
+		return
+	}
 	pub, err := hex.DecodeString(k.Oeffentlich)
-	summe := sha256.Sum256(pub)
+	ekRoh, err2 := hex.DecodeString(k.MLKEM)
+	if err == nil {
+		err = err2
+	}
+	summe := sha256.Sum256(append(slices.Clone(pub), ekRoh...))
 	z.anfragen.mu.Lock()
 	var a *Anfrage
 	for _, x := range z.anfragen.l {
@@ -226,19 +241,24 @@ func (z *Zentrale) koppelOffenlegen(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		geteilt, err = a.eigen.ECDH(agent)
 	}
+	var ek *mlkem.EncapsulationKey768
+	if err == nil {
+		ek, err = mlkem.NewEncapsulationKey768(ekRoh)
+	}
 	if err != nil {
 		a.Status = "abgelehnt"
 		z.anfragen.mu.Unlock()
 		fehler(w, http.StatusBadRequest, "Schlüssel ungültig")
 		return
 	}
-	a.schluessel, a.Code = ableiten(geteilt, pub, a.eigen.PublicKey().Bytes())
+	ssKem, ct := ek.Encapsulate()
+	a.schluessel, a.Code = ableiten(append(geteilt, ssKem...), append(slices.Clone(pub), ekRoh...), a.eigen.PublicKey().Bytes())
 	a.eigen = nil
 	a.Status = "offen"
 	name, adresse, code := a.Name, a.Adresse, a.Code
 	z.anfragen.mu.Unlock()
 	z.melden(fmt.Sprintf("Kopplungsanfrage von %s (%s), Code %s", name, adresse, code))
-	json200(w, map[string]string{"status": "offen"})
+	json200(w, map[string]string{"status": "offen", "mlkem_ct": hex.EncodeToString(ct)})
 }
 
 func hmacGleich(a, b []byte) bool {
@@ -346,7 +366,7 @@ func (z *Zentrale) mdnsAntworten(port int) {
 			if !gefragt {
 				continue
 			}
-			if antwort, err := mdnsAntwort(port); err == nil {
+			if antwort, err := mdnsAntwort(port, z.identitaet.kurz()); err == nil {
 				_, _ = c.WriteToUDP(antwort, gruppe)
 			}
 		}
@@ -354,7 +374,7 @@ func (z *Zentrale) mdnsAntworten(port int) {
 	}
 }
 
-func mdnsAntwort(port int) ([]byte, error) {
+func mdnsAntwort(port int, fp string) ([]byte, error) {
 	ip := eigeneIPv4()
 	if ip == nil {
 		return nil, errors.New("keine Adresse")
@@ -382,7 +402,7 @@ func mdnsAntwort(port int) ([]byte, error) {
 	if err := b.SRVResource(kopf(instanz, dnsmessage.TypeSRV), dnsmessage.SRVResource{Target: ziel, Port: uint16(port)}); err != nil {
 		return nil, err
 	}
-	if err := b.TXTResource(kopf(instanz, dnsmessage.TypeTXT), dnsmessage.TXTResource{TXT: []string{"version=" + version, "name=" + kopfName()}}); err != nil {
+	if err := b.TXTResource(kopf(instanz, dnsmessage.TypeTXT), dnsmessage.TXTResource{TXT: []string{"version=" + version, "name=" + kopfName(), "fp=" + fp}}); err != nil {
 		return nil, err
 	}
 	var a [4]byte

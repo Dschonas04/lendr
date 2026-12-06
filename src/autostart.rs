@@ -58,9 +58,31 @@ pub fn setzen(an: bool) -> Result<(), String> {
     std::fs::write(&datei, plist).map_err(|e| e.to_string())
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux: XDG-Autostart der Desktop-Sitzung.
+#[cfg(target_os = "linux")]
+pub fn setzen(an: bool) -> Result<(), String> {
+    let datei = dirs::config_dir()
+        .ok_or("Kein Konfigurationsordner")?
+        .join("autostart/lendr.desktop");
+    if !an {
+        let _ = std::fs::remove_file(&datei);
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(datei.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &datei,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Lendr\nExec=\"{}\" {SCHALTER}\nX-GNOME-Autostart-enabled=true\n",
+            exe.display()
+        ),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn setzen(_an: bool) -> Result<(), String> {
-    Err("Autostart gibt es nur unter Windows und macOS".into())
+    Err("Autostart gibt es nur unter Windows, macOS und Linux".into())
 }
 
 pub fn ist_hintergrund_start() -> bool {
@@ -184,7 +206,78 @@ pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
+/// Linux: systemd-Benutzerdienst mit „linger“, läuft also ab dem Hochfahren ohne Anmeldung.
+/// Die Programmdatei wird dazu nach ~/.local/bin/lendr kopiert. Braucht kein root.
+#[cfg(target_os = "linux")]
+pub fn hochfahren_einrichten(an: bool, _benutzer: &str) -> Result<(), String> {
+    let lauf = |args: &[&str]| -> Result<(), String> {
+        let st = std::process::Command::new(args[0])
+            .args(&args[1..])
+            .status()
+            .map_err(|e| format!("{}: {e}", args[0]))?;
+        if st.success() {
+            Ok(())
+        } else {
+            Err(format!("{} schlug fehl", args.join(" ")))
+        }
+    };
+    let unit = dirs::config_dir()
+        .ok_or("Kein Konfigurationsordner")?
+        .join("systemd/user/lendr-agent.service");
+    if !an {
+        let _ = lauf(&[
+            "systemctl",
+            "--user",
+            "disable",
+            "--now",
+            "lendr-agent.service",
+        ]);
+        let _ = std::fs::remove_file(&unit);
+        return Ok(());
+    }
+    let ziel = dirs::home_dir()
+        .ok_or("Kein Benutzerordner")?
+        .join(".local/bin/lendr");
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if exe != ziel {
+        std::fs::create_dir_all(ziel.parent().unwrap()).map_err(|e| e.to_string())?;
+        let tmp = ziel.with_extension("neu");
+        std::fs::copy(&exe, &tmp).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &ziel).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(unit.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &unit,
+        format!(
+            "[Unit]\nDescription=Lendr-Agent (Grafikkarte für die Lendr-Zentrale)\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" {AGENT}\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
+            ziel.display()
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    lauf(&["systemctl", "--user", "daemon-reload"])?;
+    lauf(&[
+        "systemctl",
+        "--user",
+        "enable",
+        "--now",
+        "lendr-agent.service",
+    ])?;
+    // Ohne linger läuft der Benutzerdienst erst nach dem Anmelden.
+    let _ = lauf(&["loginctl", "enable-linger"]);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn eigener_benutzer() -> Result<String, String> {
+    Ok(std::env::var("USER").unwrap_or_default())
+}
+
+#[cfg(target_os = "linux")]
+pub fn hochfahren_setzen(an: bool) -> Result<(), String> {
+    hochfahren_einrichten(an, "")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn hochfahren_setzen(_an: bool) -> Result<(), String> {
-    Err("Start beim Hochfahren gibt es nur unter Windows".into())
+    Err("Start beim Hochfahren gibt es nur unter Windows und Linux".into())
 }

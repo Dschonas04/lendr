@@ -44,6 +44,10 @@ type Konfig struct {
 	Hosts []string
 	// Adresse für Lendr-Agenten (Kopplung), leer = aus.
 	Agenten string
+	// Ordner mit den Lendr-Dateien zum Herunterladen.
+	AgentenOrdner string
+	// HTTPS: an, aus oder leer (automatisch: aus nur auf Loopback, dann sitzt ein Proxy davor).
+	TLS string
 }
 
 func umgebung(name, vorgabe string) string {
@@ -67,6 +71,10 @@ type Zentrale struct {
 	meldMu     sync.Mutex
 	meldungen  []string
 	anfragen   Anfragen
+	identitaet *Identitaet
+	zerts      *zertifikate
+	agenten    agentenStand
+	bremse     beitrittsBremse
 }
 
 func (z *Zentrale) melden(text string) {
@@ -95,7 +103,9 @@ func main() {
 		Build:        umgebung("LLAMA_BUILD", ""),
 		Hosts:        strings.Split(umgebung("ZENTRALE_HOSTS", ""), ","),
 		Agenten:      umgebung("ZENTRALE_AGENTEN", "0.0.0.0:50054"),
+		TLS:          os.Getenv("ZENTRALE_TLS"),
 	}
+	cfg.AgentenOrdner = umgebung("ZENTRALE_AGENTEN_ORDNER", cfg.Daten+"/agenten")
 	// Leer gesetzt: kein Neustart durch die Zentrale (übernimmt eine Pfadeinheit).
 	if v, ok := os.LookupEnv("LLAMA_DIENST"); ok {
 		cfg.Dienst = v
@@ -109,6 +119,12 @@ func main() {
 	z.server.RPCProtokoll = rpcProtokollLesen(cfg.RPCKopf)
 	z.sso = NeuesSSO("Lendr-Zentrale", cfg.Daten+"/sso.json", "ZENTRALE_SSO_AUS")
 	z.sso.Frei = []string{"/statisch/"}
+	if z.identitaet, err = identitaetLaden(cfg.Daten); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("Identität ML-DSA-65, Fingerabdruck %s", z.identitaet.Fingerabdruck())
+	erstesKonto(z.sso, cfg.Daten)
+	go z.agentenPruefen()
 
 	go z.suche.laufen()
 	go func() {
@@ -133,8 +149,18 @@ func main() {
 		}()
 	}
 
-	log.Printf("Lendr-Zentrale %s auf %s", version, cfg.Adresse)
 	srv := &http.Server{Addr: cfg.Adresse, Handler: z.wege(), ReadHeaderTimeout: 10 * time.Second}
+	if tlsNoetig(cfg.TLS, cfg.Adresse) {
+		k, zerts, err := tlsEinrichten(cfg.Daten, cfg.Hosts)
+		if err != nil {
+			log.Fatalf("tls: %v", err)
+		}
+		z.zerts = zerts
+		srv.TLSConfig = k
+		log.Printf("Lendr-Zentrale %s auf https://%s (TLS 1.3, X25519MLKEM768, Zertifikat SHA-256 %s)", version, cfg.Adresse, zerts.lesen().Fingerabdruck)
+		log.Fatal(srv.ListenAndServeTLS("", ""))
+	}
+	log.Printf("Lendr-Zentrale %s auf %s (ohne TLS, Proxy davor)", version, cfg.Adresse)
 	log.Fatal(srv.ListenAndServe())
 }
 
@@ -163,6 +189,8 @@ func (z *Zentrale) wege() http.Handler {
 	}))
 	m.HandleFunc("POST /api/verbund/automatisch", z.aenderung(z.automatikSetzen))
 	m.HandleFunc("POST /api/anfragen/{id}", z.aenderung(z.anfrageBeantworten))
+	m.HandleFunc("GET /herunterladen/{system}", z.herunterladen)
+	m.HandleFunc("DELETE /api/einladungen/{id}", z.aenderung(z.einladungWiderrufen))
 	m.HandleFunc("POST /api/laden", z.aenderung(z.ladenStarten))
 	m.HandleFunc("DELETE /api/laden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
 		z.lader.abbrechen()
@@ -291,6 +319,7 @@ func (z *Zentrale) lage(w http.ResponseWriter, r *http.Request) {
 		"geschuetzt":  z.sso.Geschuetzt(),
 		"anfragen":    z.anfragen.offen(),
 		"agenten":     z.cfg.Agenten,
+		"zentrale":    z.agentenLage(d),
 	})
 }
 

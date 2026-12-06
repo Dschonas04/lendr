@@ -1,5 +1,20 @@
 # Änderungen
 
+## 1.5.0
+
+- **Agenten aus der Zentrale:** Unter Rechner → Agenten herunterladen gibt es Lendr für
+  Windows (Installer oder einzelne Datei), macOS und Linux mit eingebauter Einladung. Starten
+  genügt, Lendr tritt ohne Code bei (auch per Ziehen der Datei ins Fenster oder
+  `--einladung <datei>`). Einladungen gelten 7 Tage für einen Rechner und lassen sich widerrufen.
+- **Post-Quantum:** Die Zentrale hat eine ML-DSA-65-Identität und signiert damit den
+  Beitritt; Schlüsselaustausch hybrid X25519 + ML-KEM-768, auch bei der Kopplung mit Code.
+  Lendr 1.4 und älter koppelt mit dieser Zentrale nicht mehr, bestehende Kopplungen bleiben.
+- **Zentrale als Container:** `ghcr.io/dschonas04/lendr-zentrale` (amd64, arm64) mit allen
+  Agenten. Ohne Proxy davor spricht sie selbst HTTPS (TLS 1.3, X25519MLKEM768, Zertifikat
+  wird beim ersten Start erzeugt) und legt ein erstes Konto mit Zufallspasswort an.
+- **Linux:** fertige Programmdatei `lendr-linux-x86_64`, Autostart, `--hochfahren an` als
+  systemd-Benutzerdienst, ohne Bildschirm gleich als Agent.
+
 ## 1.4.2
 
 - Installer startet den Agenten nach einem Update wirklich wieder (die Zeile fehlte in 1.4.0

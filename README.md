@@ -103,7 +103,35 @@ Weboberfläche:
 - **Lädt Modelle** von Hugging Face, auch in Teile geteilte.
 - **Anmeldung** per OpenID Connect (Keycloak & Co.) oder eigenen Konten.
 
-Lendr ist dabei der Agent, die Zentrale der Kopf. Gekoppelt wird von Lendr aus:
+Lendr ist dabei der Agent, die Zentrale der Kopf.
+
+### Agenten aus der Zentrale (ohne Code)
+
+Unter **Rechner → Agenten herunterladen** bietet die Zentrale Lendr für Windows (Installer
+oder einzelne Datei), macOS und Linux an. Jeder Download trägt eine eigene Einladung (7 Tage,
+ein Rechner): installieren und starten genügt, Lendr tritt der Zentrale selbst bei und
+erscheint dort unter **Rechner**.
+
+- **Windows/Linux:** Die Einladung hängt hinten an der Datei, Lendr liest sich beim Start
+  selbst (der Installer reicht sie mit `--einladung` weiter). Linux ohne Bildschirm läuft
+  gleich als Agent; `lendr --hochfahren an` richtet einen systemd-Benutzerdienst ein.
+- **macOS:** Zip mit Lendr.app und `Lendr-Einladung.lendr` daneben (die App bleibt
+  unverändert signiert). Lendr sucht die Datei neben der App und im Download-Ordner, man kann
+  sie auch ins Fenster ziehen.
+- Findet Lendr die Zentrale unter den Adressen der Einladung nicht mehr, sucht es sie per
+  mDNS über ihren Fingerabdruck.
+
+**Post-Quantum:** Die Zentrale erzeugt beim ersten Start eine Identität mit ML-DSA-65
+(FIPS 204); ihr Fingerabdruck steckt in jeder Einladung. Beim Beitritt schickt Lendr X25519-
+und ML-KEM-768-Schlüssel (FIPS 203) und weist per HMAC nach, dass es das 256-Bit-Geheimnis der
+Einladung kennt, ohne es zu senden. Die Zentrale antwortet mit ihrer Kapsel und einer
+ML-DSA-Signatur über den ganzen Austausch. Der Schlüssel für die Fernverwaltung hängt von
+Geheimnis, X25519 und ML-KEM zugleich ab. Auch die Kopplung mit Code ist ab 1.5.0 hybrid
+(X25519 + ML-KEM-768), die Weboberfläche spricht TLS 1.3 mit X25519MLKEM768.
+
+### Kopplung mit Code
+
+Ohne Download wird von Lendr aus gekoppelt:
 
 <p align="center"><img src="docs/server.png" width="640" alt="Lendr: Server"></p>
 
@@ -119,9 +147,30 @@ Lendr ist dabei der Agent, die Zentrale der Kopf. Gekoppelt wird von Lendr aus:
   Zentrale unter **Von Hand koppeln** eintragen. Oder ganz ohne Zentrale den Server unter
   Einstellungen eintragen und die `--rpc`-Zeile selbst pflegen.
 
-### Einrichten
+### Als Container
 
-1. In Lendr unter **Server** koppeln (siehe oben).
+```sh
+docker run -d --name lendr-zentrale --network host --restart unless-stopped \
+  -v lendr-zentrale:/daten -v /srv/llama:/llama \
+  -e LLAMA_URL=http://127.0.0.1:8080 \
+  ghcr.io/dschonas04/lendr-zentrale
+```
+
+- Weboberfläche auf `https://<server>:8430`, Agenten-Port 50054. Host-Netz, damit Agenten die
+  Zentrale per mDNS finden (sonst `-p 8430:8430 -p 50054:50054 -e ZENTRALE_IP=<Server-IP>`).
+- Beim ersten Start entstehen Identität (ML-DSA-65), ein selbst signiertes Zertifikat
+  (ECDSA P-384, alle eigenen Adressen; der SHA-256 steht im Protokoll und in der Oberfläche)
+  und das Konto `admin`: `docker exec lendr-zentrale cat /daten/erstes-passwort.txt`.
+  Eigenes Zertifikat: `ZENTRALE_ZERTIFIKAT` und `ZENTRALE_ZERTIFIKAT_SCHLUESSEL`.
+  `ZENTRALE_NUR_PQ=1` lässt nur Post-Quantum-Schlüsselaustausch zu.
+- Das Image enthält Lendr für alle Systeme in derselben Version; ihre SHA-256 stecken in der
+  Zentrale. Das Programm ohne Container lädt sie aus dem Release nach und prüft sie dagegen.
+- `/llama` ist der Ordner mit `verbund.ini` und `models/`. llama-server neu starten muss der
+  Host, wenn sich `verbund.ini` ändert (etwa eine systemd-Pfadeinheit, siehe unten).
+
+### Einrichten (ohne Container)
+
+1. In Lendr unter **Server** koppeln oder Lendr aus der Zentrale herunterladen.
 2. Auf dem Server `lendr-zentrale-linux-amd64` aus den Releases nach
    `/usr/local/bin/lendr-zentrale` legen und als Dienst starten (Beispiel unten).
 3. llama-server im Router-Betrieb mit einer Voreinstellungsdatei, an die `verbund.ini`
@@ -189,6 +238,10 @@ Messung im Heimnetz (1 Gbit/s), gemma4 26B A4B, nur die geliehene RTX 5080 über
 
 ## Sicherheit
 
+- Beitritt und Kopplung sind Post-Quantum (ML-KEM-768 hybrid mit X25519, Signatur der
+  Zentrale mit ML-DSA-65). Eine heruntergeladene Datei ist eine Einladung: wer sie hat, kann
+  einen Rechner beitreten lassen, einmal und 7 Tage lang. Offene Einladungen lassen sich in
+  der Zentrale widerrufen.
 - Die Verbindung zwischen Server und Lendr ist nicht verschlüsselt und hat keine Anmeldung,
   geschützt wird nur über die Absenderadresse. Lendr gehört deshalb in ein vertrauenswürdiges
   Heimnetz, nicht ins Internet.

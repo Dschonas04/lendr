@@ -99,6 +99,10 @@ impl App {
             dienst.starten(einst.clone());
         }
         let zustand = dienst.zustand.clone();
+        if bild.is_none() {
+            let z = zustand.clone();
+            crate::beitritt::beim_start(move |t| dienst::log(&z, t));
+        }
         let dienst = Arc::new(Mutex::new(dienst));
         let symbol = if bild.is_none() {
             Symbol::neu(dienst.clone())
@@ -458,7 +462,7 @@ impl App {
                 "Rechner wach halten, solange freigegeben",
             );
             ui.checkbox(&mut e.autostart, "Beim Anmelden starten und freigeben");
-            if cfg!(windows) {
+            if cfg!(any(windows, target_os = "linux")) {
                 ui.checkbox(
                     &mut e.beim_hochfahren,
                     "Schon beim Hochfahren starten, ohne Anmeldung (Agent)",
@@ -634,6 +638,34 @@ impl App {
             .color(f.muted),
         );
         ui.add_space(12.0);
+
+        let beitritt = crate::beitritt::STAND.lock().unwrap().clone();
+        let offen = self.einst.einladung.clone();
+        if self.einst.zentrale.is_some() || offen.is_some() || beitritt.is_some() {
+            Self::karte(ui, "Zentrale", |ui| {
+                if let Some(z) = &self.einst.zentrale {
+                    ui.label(RichText::new(&z.name).strong());
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · Fingerabdruck {} (ML-DSA-65)",
+                            z.adresse,
+                            z.fingerabdruck.get(..16).unwrap_or("")
+                        ))
+                        .color(f.muted)
+                        .size(12.0),
+                    );
+                }
+                if let Some(x) = &offen {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(format!("Trete {} bei …", x.zentrale));
+                    });
+                }
+                if let Some((t, gut)) = &beitritt {
+                    ui.label(RichText::new(t).color(if *gut { f.gut } else { f.muted }));
+                }
+            });
+        }
 
         let stand = self.kopplung.lock().unwrap().clone();
         let beschaeftigt = matches!(
@@ -816,6 +848,31 @@ impl eframe::App for App {
                 || alt.port != self.einst.port
             {
                 self.verwaltung_abgleichen();
+            }
+        }
+        // Einladung (.lendr oder heruntergeladene Lendr-Datei) ins Fenster gezogen.
+        let gezogen: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|d| d.path.clone())
+                .collect()
+        });
+        for p in gezogen {
+            match crate::beitritt::aus_datei(&p) {
+                Some(x) => {
+                    let neu = crate::beitritt::aufnehmen(x);
+                    self.seite = Seite::Server;
+                    if neu {
+                        let z = self.zustand.clone();
+                        std::thread::spawn(move || {
+                            crate::beitritt::hintergrund(&|t| dienst::log(&z, t))
+                        });
+                    } else {
+                        self.meldung = Some(("Diese Einladung ist schon erledigt".into(), false));
+                    }
+                }
+                None => self.meldung = Some(("Keine Einladung in dieser Datei".into(), false)),
             }
         }
         // Nach Zentralen im LAN nur suchen, solange die Seite offen ist.

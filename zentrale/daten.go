@@ -36,6 +36,8 @@ type datenInhalt struct {
 	Automatisch bool     `json:"automatisch"`
 	// Zuletzt in verbund.ini geschrieben, zum Vergleich nach einem Neustart.
 	Angewendet []string `json:"angewendet"`
+	// Einladungen aus Agent-Downloads (mit Geheimnis, deshalb Datei nur 0600).
+	Einladungen []Einladung `json:"einladungen,omitempty"`
 }
 
 // Daten liest und schreibt zentrale.json.
@@ -88,6 +90,7 @@ func (x *Daten) lesen() datenInhalt {
 	d.Geraete = slices.Clone(d.Geraete)
 	d.Modelle = slices.Clone(d.Modelle)
 	d.Angewendet = slices.Clone(d.Angewendet)
+	d.Einladungen = slices.Clone(d.Einladungen)
 	return d
 }
 

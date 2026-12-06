@@ -67,6 +67,12 @@ pub struct Einstellungen {
     pub fernverwaltung: bool,
     /// Geheimer Schlüssel für die Zentrale, wird nie übertragen, nur zum Signieren benutzt.
     pub schluessel: String,
+    /// Offene Einladung einer Zentrale (aus dem Download), bis der Beitritt klappt.
+    pub einladung: Option<crate::beitritt::Einladung>,
+    /// Schon benutzte Einladungen, damit eine angehängte nicht immer wieder greift.
+    pub erledigt: Vec<String>,
+    /// Die Zentrale, der dieser Rechner per Einladung beigetreten ist.
+    pub zentrale: Option<crate::beitritt::ZentraleInfo>,
 }
 
 impl Default for Einstellungen {
@@ -83,6 +89,9 @@ impl Default for Einstellungen {
             beim_hochfahren: false,
             fernverwaltung: false,
             schluessel: String::new(),
+            einladung: None,
+            erledigt: Vec::new(),
+            zentrale: None,
         }
     }
 }

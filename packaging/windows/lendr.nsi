@@ -78,6 +78,10 @@ Section "Lendr"
   StrCmp $0 "" +2
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Lendr" '"$INSTDIR\Lendr.exe" --hintergrund'
 
+  ; Aus der Zentrale heruntergeladen? Dann hängt am Installer eine Einladung: übernehmen und
+  ; gleich beitreten (klappt das jetzt nicht, versucht Lendr es beim Start wieder).
+  nsExec::Exec '"$INSTDIR\Lendr.exe" --einladung "$EXEPATH"'
+
   ; Agent ohne Anmeldung wieder starten, falls eingerichtet (sonst schlägt das still fehl).
   nsExec::Exec 'schtasks /run /tn Lendr-Agent'
 SectionEnd

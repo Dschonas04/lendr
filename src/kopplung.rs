@@ -7,7 +7,8 @@
 //! Lendr den Schlüssel, trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
 //! Fernverwaltung an. Lendr sagt seinen Schlüssel zuerst nur als Hash zu und legt ihn erst
 //! offen, wenn die Zentrale ihren geschickt hat: so kann niemand dazwischen passende Codes
-//! erwürfeln.
+//! erwürfeln. Ab 1.5.0 hybrid Post-Quantum: zu X25519 kommt ML-KEM-768, der Schlüssel hängt
+//! von beiden Geheimnissen ab.
 
 use crate::einstellungen::Einstellungen;
 use serde::Deserialize;
@@ -26,6 +27,8 @@ pub struct Fund {
     pub name: String,
     pub adresse: IpAddr,
     pub port: u16,
+    /// Die ersten 16 Zeichen des Fingerabdrucks (TXT fp, ab Zentrale 1.5.0).
+    pub fingerabdruck: Option<String>,
 }
 
 /// Sucht laufend nach Zentralen, solange das Objekt lebt.
@@ -62,6 +65,7 @@ impl Suche {
                             name,
                             adresse,
                             port: info.get_port(),
+                            fingerabdruck: info.get_property_val_str("fp").map(str::to_string),
                         };
                         let mut l = f2.lock().unwrap();
                         l.retain(|x| x.adresse != fund.adresse);
@@ -141,6 +145,11 @@ struct AntwortAnfrage {
 }
 
 #[derive(Deserialize)]
+struct Offengelegt {
+    mlkem_ct: String,
+}
+
+#[derive(Deserialize)]
 struct AntwortStand {
     status: String,
 }
@@ -177,6 +186,16 @@ pub fn koppeln(
     getrandom::fill(&mut zufall).map_err(|e| e.to_string())?;
     let geheim = x25519_dalek::StaticSecret::from(zufall);
     let eigen = x25519_dalek::PublicKey::from(&geheim);
+    let mut saat = [0u8; 64];
+    getrandom::fill(&mut saat).map_err(|e| e.to_string())?;
+    let dk = ml_kem::DecapsulationKey::<ml_kem::MlKem768>::from_seed(saat.into());
+    let ek: Vec<u8> = {
+        use ml_kem::KeyExport;
+        dk.encapsulation_key().to_bytes().to_vec()
+    };
+    // Agent-Teil der Mitschrift: X25519 und ML-KEM zusammen.
+    let mut agent_teil = eigen.as_bytes().to_vec();
+    agent_teil.extend_from_slice(&ek);
     let rechner = sysinfo::System::host_name().unwrap_or_else(|| "Lendr".into());
     let rechner: String = rechner
         .chars()
@@ -190,7 +209,7 @@ pub fn koppeln(
         .send_json(serde_json::json!({
             "rechner": if rechner.is_empty() { "Lendr".to_string() } else { rechner },
             "port": e.verwaltungs_port(),
-            "zusage": hex::encode(Sha256::digest(eigen.as_bytes())),
+            "zusage": hex::encode(Sha256::digest(&agent_teil)),
             "version": env!("CARGO_PKG_VERSION"),
         }))
         .map_err(fehlertext)?
@@ -201,15 +220,29 @@ pub fn koppeln(
         .and_then(|b| b.try_into().ok())
         .ok_or("Schlüssel der Zentrale ungültig")?;
     // Erst jetzt, nachdem die Zentrale ihren Schlüssel festgelegt hat, den eigenen zeigen.
-    agent()
+    let o: Offengelegt = agent()
         .post(&format!("{basis}/api/koppeln/{}/offenlegen", a.id))
-        .send_json(serde_json::json!({ "oeffentlich": hex::encode(eigen.as_bytes()) }))
-        .map_err(fehlertext)?;
+        .send_json(serde_json::json!({
+            "oeffentlich": hex::encode(eigen.as_bytes()),
+            "mlkem": hex::encode(&ek),
+        }))
+        .map_err(fehlertext)?
+        .into_json()
+        .map_err(|_| "Antwort der Zentrale unlesbar (Zentrale ab 1.5.0 nötig)".to_string())?;
     let geteilt = geheim.diffie_hellman(&x25519_dalek::PublicKey::from(kopf_pub));
     if !geteilt.was_contributory() {
         return Err("Schlüssel der Zentrale ungültig".into());
     }
-    let (schluessel, code) = ableiten(geteilt.as_bytes(), eigen.as_bytes(), &kopf_pub);
+    let ct_roh = hex::decode(&o.mlkem_ct).map_err(|_| "ML-KEM-Kapsel unlesbar")?;
+    let ct = ml_kem::Ciphertext::<ml_kem::MlKem768>::try_from(&ct_roh[..])
+        .map_err(|_| "ML-KEM-Kapsel ungültig")?;
+    let ss_k = {
+        use ml_kem::kem::Decapsulate;
+        dk.decapsulate(&ct)
+    };
+    let mut beide = geteilt.as_bytes().to_vec();
+    beide.extend_from_slice(&ss_k);
+    let (schluessel, code) = ableiten(&beide, &agent_teil, &kopf_pub);
     let kopf: String = a.kopf.chars().take(80).collect();
     melden(Stand::Code {
         kopf: kopf.clone(),

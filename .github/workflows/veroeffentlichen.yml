@@ -1,6 +1,8 @@
 # Baut bei einem Tag v* die Windows-Fassung (Installer Lendr-Setup.exe und
-# einzelne Lendr.exe) und die Mac-Fassung (Universal, Lendr.dmg) und hängt alles
-# mit Prüfsummen an das Release.
+# einzelne Lendr.exe), die Mac-Fassung (Universal, Lendr.dmg und Lendr-macOS.zip),
+# Linux (lendr-linux-x86_64) und die Zentrale (Programme + Container-Image mit allen
+# Agenten, deren Prüfsummen in der Zentrale stecken) und hängt alles mit Prüfsummen an
+# das Release.
 name: veröffentlichen
 
 on:
@@ -81,36 +83,105 @@ jobs:
           codesign --force --deep -s - "$APP"
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Programme
           hdiutil create -volname Lendr -srcfolder dmg -ov -format UDZO aus/Lendr.dmg
+          # Für Downloads aus der Zentrale: Zip mit Lendr.app, die Einladung kommt daneben.
+          ditto -c -k --keepParent "$APP" aus/Lendr-macOS.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos
-          path: aus/Lendr.dmg
+          path: |
+            aus/Lendr.dmg
+            aus/Lendr-macOS.zip
 
-  zentrale:
-    runs-on: ubuntu-latest
-    container: golang:1.27
-    timeout-minutes: 20
+  linux:
+    # 22.04: ältere glibc, läuft damit auch auf älteren Systemen
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Prüfen und bauen
-        working-directory: zentrale
+      - name: Rust
         run: |
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
-          V="${GITHUB_REF_NAME#v}"
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$V" -o ../lendr-zentrale-linux-amd64 .
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$V" -o ../lendr-zentrale-linux-arm64 .
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxkbcommon-dev libgl1-mesa-dev
+          rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Bauen
+        run: |
+          cargo build --release --locked
+          mkdir aus && cp target/release/lendr aus/lendr-linux-x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux
+          path: aus/lendr-linux-x86_64
+
+  zentrale:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: bild/agenten
+          merge-multiple: true
+      - name: Prüfen und bauen
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          rm -f bild/agenten/Lendr.dmg
+          ls -l bild/agenten
+          V="${REF#v}"
+          case "$REF" in v*) ;; *) V="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" ;; esac
+          SUMMEN=$(cd bild/agenten && for f in *; do printf '%s=%s,' "$f" "$(sha256sum "$f" | cut -d' ' -f1)"; done)
+          docker run --rm -v "$PWD:/w" -w /w/zentrale -e V="$V" -e SUMMEN="$SUMMEN" golang:1.27 sh -ec '
+            test -z "$(gofmt -l .)"
+            go vet ./...
+            go test ./...
+            for a in amd64 arm64; do
+              CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -buildvcs=false -trimpath \
+                -ldflags "-s -w -X main.version=$V -X main.agentenSummen=$SUMMEN" -o ../bild/lendr-zentrale-linux-$a .
+            done'
+          sudo chown -R "$(id -u)" bild
+          cp zentrale/Dockerfile bild/
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Namen und Tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ env.OWNER }}/lendr-zentrale
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+      - name: Image bauen und hochladen
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: bild
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zentrale
-          path: lendr-zentrale-linux-*
+          path: bild/lendr-zentrale-linux-*
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, macos, zentrale]
+    needs: [windows, macos, linux, zentrale]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,7 +191,7 @@ jobs:
           path: aus
           merge-multiple: true
       - name: Prüfsummen
-        run: cd aus && sha256sum Lendr-Setup.exe Lendr.exe Lendr.dmg lendr-zentrale-linux-amd64 lendr-zentrale-linux-arm64 > SHA256SUMS
+        run: cd aus && sha256sum Lendr-Setup.exe Lendr.exe Lendr.dmg Lendr-macOS.zip lendr-linux-x86_64 lendr-zentrale-linux-amd64 lendr-zentrale-linux-arm64 > SHA256SUMS
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -137,6 +208,8 @@ jobs:
             aus/Lendr-Setup.exe
             aus/Lendr.exe
             aus/Lendr.dmg
+            aus/Lendr-macOS.zip
+            aus/lendr-linux-x86_64
             aus/lendr-zentrale-linux-amd64
             aus/lendr-zentrale-linux-arm64
             aus/SHA256SUMS
