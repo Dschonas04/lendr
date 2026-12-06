@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.0.3
+
+- Zentrale steuert wieder Rechner mit Lendr 1.5: sie schickt die Anmeldung zusätzlich unter den
+  alten Headernamen (X-Lendr-*), Spreadr nimmt beide an. Durch die Umbenennung in 2.0.0 hatten
+  Lendr-Agenten jede Anfrage mit „Schlüssel passt nicht“ abgelehnt.
+
 ## 2.0.2
 
 - Zentrale: weitere Modell-Einstellungen nur noch aus einer festen Liste (Stichproben-, Speicher- und

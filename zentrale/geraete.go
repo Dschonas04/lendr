@@ -99,8 +99,12 @@ func anfrage(g Geraet, methode, pfad string, inhalt any) (*SpreadrZustand, error
 		return nil, err
 	}
 	zeit := time.Now().Unix()
+	sig := signatur(g.Schluessel, methode, pfad, zeit, roh)
 	req.Header.Set("X-Spreadr-Zeit", strconv.FormatInt(zeit, 10))
-	req.Header.Set("X-Spreadr-Signatur", signatur(g.Schluessel, methode, pfad, zeit, roh))
+	req.Header.Set("X-Spreadr-Signatur", sig)
+	// Agenten bis 1.5 (Lendr) lesen die alten Namen.
+	req.Header.Set("X-Lendr-Zeit", strconv.FormatInt(zeit, 10))
+	req.Header.Set("X-Lendr-Signatur", sig)
 	if roh != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

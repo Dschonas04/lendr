@@ -279,9 +279,12 @@ fn beantworten(
     let methode = a.method().as_str().to_string();
     let pfad = a.url().to_string();
     let zeit: i64 = kopf(&a, "X-Spreadr-Zeit")
+        .or_else(|| kopf(&a, "X-Lendr-Zeit"))
         .and_then(|z| z.parse().ok())
         .unwrap_or(0);
-    let sig = kopf(&a, "X-Spreadr-Signatur").unwrap_or_default();
+    let sig = kopf(&a, "X-Spreadr-Signatur")
+        .or_else(|| kopf(&a, "X-Lendr-Signatur"))
+        .unwrap_or_default();
     let erwartet = signatur(&e.schluessel, &methode, &pfad, zeit, &inhalt);
     let gleich = sig.len() == erwartet.len()
         && sig
