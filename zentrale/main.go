@@ -469,6 +469,9 @@ func (z *Zentrale) modellDazu(w http.ResponseWriter, r *http.Request) error {
 	if m.Kontext < 0 || m.Kontext > 1<<20 {
 		return errors.New("Kontext ungültig")
 	}
+	if err := extraPruefen(m.Extra); err != nil {
+		return err
+	}
 	z.serverMu.RLock()
 	if s := z.serverLage; s != nil {
 		for _, x := range s.Modelle {
@@ -519,5 +522,24 @@ func (z *Zentrale) ladenStarten(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	z.melden("Download gestartet: " + strconv.Quote(z.lader.lesen().Datei))
+	return nil
+}
+
+var extraSchluessel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// extraPruefen: weitere llama-server-Einstellungen, ohne die von der Zentrale gesetzten und
+// ohne Zeilenumbrüche (sonst ließen sich beliebige Abschnitte in verbund.ini schreiben).
+func extraPruefen(extra map[string]string) error {
+	if len(extra) > 32 {
+		return errors.New("zu viele weitere Einstellungen")
+	}
+	for k, v := range extra {
+		if !extraSchluessel.MatchString(k) || k == "model" || k == "rpc" || k == "ctx-size" || k == "models-preset" {
+			return fmt.Errorf("Einstellung %q nicht erlaubt", k)
+		}
+		if len(v) > 512 || strings.ContainsAny(v, "\r\n[]") {
+			return fmt.Errorf("Wert für %q ungültig", k)
+		}
+	}
 	return nil
 }

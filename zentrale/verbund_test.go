@@ -78,3 +78,13 @@ func TestAbleitenFest(t *testing.T) {
 		t.Fatal(s, c)
 	}
 }
+
+func TestIniExtra(t *testing.T) {
+	txt := iniText([]Modell{{Name: "m", Datei: "/x.gguf", Extra: map[string]string{"override-kv": "a=int:1", "b": "2"}}}, nil)
+	if !strings.Contains(txt, "b = 2\noverride-kv = a=int:1\n") {
+		t.Fatal(txt)
+	}
+	if extraPruefen(map[string]string{"rpc": "x"}) == nil || extraPruefen(map[string]string{"a": "1\n[b]"}) == nil || extraPruefen(map[string]string{"override-kv": "x=int:1"}) != nil {
+		t.Fatal("extraPruefen")
+	}
+}

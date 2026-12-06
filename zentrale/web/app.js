@@ -159,7 +159,8 @@
       var mib = d ? d.bytes / 1048576 : 0;
       var passt = mib && summe ? (mib * 1.15 < summe ? '<span class="pille gut">passt</span>' : '<span class="pille warn">knapp</span>') : "";
       var st = sm ? { loaded: '<span class="pille gut">geladen</span>', loading: '<span class="pille warn">lädt</span>', unloaded: '<span class="pille">bereit</span>' }[sm.status] || esc(sm.status) : '<span class="pille warn">nach Neustart</span>';
-      return "<tr><td><strong>" + esc(m.name) + '</strong><div class="muted klein">' + esc(m.datei.split("/").pop()) + "</div></td>" +
+      var ex = Object.keys(m.extra || {}).map(function (k) { return k + " = " + m.extra[k]; });
+      return "<tr><td><strong>" + esc(m.name) + '</strong><div class="muted klein">' + esc(m.datei.split("/").pop()) + "</div>" + (ex.length ? '<div class="muted klein"><code>' + ex.map(esc).join("<br>") + "</code></div>" : "") + "</td>" +
         "<td>" + (d ? gbBytes(d.bytes) : "?") + " " + passt + "</td><td>" + (m.kontext ? m.kontext.toLocaleString("de-DE") : "Standard") + "</td><td>" + st + "</td>" +
         '<td class="weg">' + ((lage.angewendet || []).length ? '<span class="klein">' + esc(lage.angewendet.join(", ")) + "</span>" : '<span class="muted klein">nur Server</span>') + "</td>" +
         '<td><button class="klein gefahr" data-modell-weg="' + esc(m.name) + '">Entfernen</button></td></tr>';
@@ -286,6 +287,7 @@
       }).join("") + "</select></div>" +
         '<div><label for="m-name">Name</label><input id="m-name" placeholder="aus der Datei"></div>' +
         '<div><label for="m-kontext">Kontext (Token)</label><input id="m-kontext" type="number" value="32768" step="1024"></div></div>' +
+        '<label for="m-extra">Weitere llama-server-Einstellungen (je Zeile <code>schlüssel = wert</code>, leer lassen = keine)</label><textarea id="m-extra" rows="2" placeholder="override-kv = tokenizer.ggml.fim_pre_token_id=int:248060"></textarea>' +
         '<p><button class="primaer" id="m-dazu">In den Verbund</button> <span class="muted klein">llama-server startet dafür kurz neu.</span></p>';
     }
     h += "</div>";
@@ -368,7 +370,9 @@
     else if (t.id === "h-koppeln") aktion("POST", "/api/geraete", { name: el("h-name").value, adresse: el("h-adresse").value, port: +el("h-port").value, schluessel: el("h-schluessel").value }, "Gekoppelt", t);
     else if (t.id === "m-dazu") {
       var sel = el("m-datei");
-      aktion("POST", "/api/modelle", { datei: sel.value, name: el("m-name").value || sel.selectedOptions[0].dataset.name, kontext: +el("m-kontext").value }, "Im Verbund, llama-server startet neu", t);
+      var extra = {};
+      el("m-extra").value.split("\n").forEach(function (z) { var i = z.indexOf("="); if (i > 0) extra[z.slice(0, i).trim()] = z.slice(i + 1).trim(); });
+      aktion("POST", "/api/modelle", { datei: sel.value, name: el("m-name").value || sel.selectedOptions[0].dataset.name, kontext: +el("m-kontext").value, extra: extra }, "Im Verbund, llama-server startet neu", t);
     }
     else if (d.modellWeg) { if (confirm("Modell " + d.modellWeg + " aus dem Verbund nehmen? Die Datei bleibt.")) aktion("DELETE", "/api/modelle/" + encodeURIComponent(d.modellWeg), undefined, "Entfernt", t); }
     else if (t.id === "l-start") aktion("POST", "/api/laden", { adresse: el("l-adresse").value }, "Download läuft", t);

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -56,6 +57,9 @@ func iniText(modelle []Modell, rpc []string) string {
 		}
 		if m.Kontext > 0 {
 			fmt.Fprintf(&b, "ctx-size = %d\n", m.Kontext)
+		}
+		for _, k := range slices.Sorted(maps.Keys(m.Extra)) {
+			fmt.Fprintf(&b, "%s = %s\n", k, m.Extra[k])
 		}
 	}
 	return b.String()

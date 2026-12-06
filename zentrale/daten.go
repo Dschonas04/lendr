@@ -28,6 +28,8 @@ type Modell struct {
 	Name    string `json:"name"`
 	Datei   string `json:"datei"`
 	Kontext int    `json:"kontext"`
+	// Weitere Einstellungen für den llama-server-Abschnitt, etwa override-kv.
+	Extra map[string]string `json:"extra,omitempty"`
 }
 
 type datenInhalt struct {

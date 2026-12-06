@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.0.1
+
+- Zentrale: je Modell weitere llama-server-Einstellungen (`extra`, im Formular „Weitere
+  llama-server-Einstellungen“), etwa `override-kv` für FIM-Token, damit `/infill`
+  (Code-Vervollständigung im Editor) auch bei Modellen ohne diese Angabe in der Datei geht.
+
 ## 2.0.0
 
 - Lendr heißt jetzt **Spreadr** (Programm, Zentrale, Installer, Container-Image
