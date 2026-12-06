@@ -1,5 +1,9 @@
 # Änderungen
 
+## 2.0.4
+
+- Auslastung im Fenster als eigene Balken: Beschriftung links, Wert rechts, sichtbare Spur.
+
 ## 2.0.3
 
 - Zentrale steuert wieder Rechner mit Lendr 1.5: sie schickt die Anmeldung zusätzlich unter den

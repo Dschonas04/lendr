@@ -395,22 +395,41 @@ impl App {
         if let Some(a) = crate::auslastung::aktuell() {
             Self::karte(ui, "Auslastung", |ui| {
                 let balken = |ui: &mut egui::Ui, titel: &str, anteil: f32, text: String| {
-                    ui.horizontal(|ui| {
-                        ui.add_sized([150.0, 18.0], egui::Label::new(titel).truncate());
-                        let farbe = if anteil > 0.9 {
-                            f.schlecht
-                        } else if anteil > 0.7 {
-                            f.warn
-                        } else {
-                            f.akzent
-                        };
-                        ui.add(
-                            egui::ProgressBar::new(anteil.clamp(0.0, 1.0))
-                                .fill(farbe)
-                                .text(text)
-                                .desired_height(16.0),
-                        );
-                    });
+                    let anteil = anteil.clamp(0.0, 1.0);
+                    let breite = ui.available_width();
+                    let (r, _) =
+                        ui.allocate_exact_size(Vec2::new(breite, 34.0), egui::Sense::hover());
+                    let p = ui.painter();
+                    let schrift = egui::FontId::proportional(13.0);
+                    p.text(
+                        r.left_top(),
+                        egui::Align2::LEFT_TOP,
+                        titel,
+                        schrift.clone(),
+                        f.text,
+                    );
+                    p.text(
+                        r.right_top(),
+                        egui::Align2::RIGHT_TOP,
+                        text,
+                        schrift,
+                        f.muted,
+                    );
+                    let spur = egui::Rect::from_min_size(
+                        egui::pos2(r.left(), r.top() + 19.0),
+                        Vec2::new(breite, 8.0),
+                    );
+                    p.rect_filled(spur, CornerRadius::same(4), f.muted.gamma_multiply(0.25));
+                    let farbe = if anteil > 0.9 {
+                        f.schlecht
+                    } else if anteil > 0.7 {
+                        f.warn
+                    } else {
+                        f.akzent
+                    };
+                    let mut voll = spur;
+                    voll.set_width((breite * anteil).max(if anteil > 0.0 { 4.0 } else { 0.0 }));
+                    p.rect_filled(voll, CornerRadius::same(4), farbe);
                 };
                 let gb = |mib: u64| format!("{:.1} GB", mib as f64 / 1024.0);
                 for g in &a.grafik {
