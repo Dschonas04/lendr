@@ -61,6 +61,11 @@ pub fn einrichten(cc: &eframe::CreationContext<'_>) {
     }
 }
 
+/// Der egui-Kontext, wenn das Fenster schon steht.
+pub fn kontext() -> Option<egui::Context> {
+    KONTEXT.get().cloned()
+}
+
 /// Holt das Fenster nach vorn. Darf aus jedem Faden gerufen werden.
 pub fn zeigen() {
     // Ein verstecktes Fenster bekommt unter Windows keine Zeichenaufrufe mehr, egui würde den

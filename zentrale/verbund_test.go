@@ -64,3 +64,17 @@ func TestOeffentlich(t *testing.T) {
 		t.Fatal("öffentlich")
 	}
 }
+
+func TestAbleitenFest(t *testing.T) {
+	// Gleiche Werte prüft kopplung::tests in Lendr.
+	g := make([]byte, 32)
+	a := make([]byte, 32)
+	k := make([]byte, 32)
+	for i := range g {
+		g[i], a[i], k[i] = byte(i), byte(i+32), byte(i+64)
+	}
+	s, c := ableiten(g, a, k)
+	if s != "e967bc0abd0605c9cb23bf09af60c481ed6568405131902fe641e32e07c2b9e9" || c != "705 952" {
+		t.Fatal(s, c)
+	}
+}

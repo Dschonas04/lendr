@@ -72,15 +72,16 @@ func (z *Zentrale) anwenden(grund string, erzwingen bool) error {
 	if string(alt) == text && !erzwingen {
 		return nil
 	}
-	tmp := z.cfg.VerbundIni + ".tmp"
-	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, z.cfg.VerbundIni); err != nil {
+	// An Ort und Stelle schreiben: eine systemd-Pfadeinheit kann so auf die Änderung warten.
+	if err := os.WriteFile(z.cfg.VerbundIni, []byte(text), 0o644); err != nil {
 		return err
 	}
 	_ = z.daten.aendern(func(x *datenInhalt) error { x.Angewendet = rpc; return nil })
 	z.melden(fmt.Sprintf("%s: Verbund %s, llama-server startet neu", grund, beschreibeRPC(rpc)))
+	if z.cfg.Dienst == "" {
+		// Neustart übernimmt eine Pfadeinheit (die Zentrale läuft dann ohne Rechte).
+		return nil
+	}
 	ctx, abbruch := context.WithTimeout(context.Background(), 60*time.Second)
 	defer abbruch()
 	if aus, err := exec.CommandContext(ctx, "systemctl", "restart", z.cfg.Dienst).CombinedOutput(); err != nil {

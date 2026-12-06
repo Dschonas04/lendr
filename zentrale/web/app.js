@@ -101,6 +101,7 @@
     var gleich = JSON.stringify(lage.geplant || []) === JSON.stringify(lage.angewendet || []);
 
     var h = '<div class="leiste"><h1>Verbund</h1></div>';
+    if ((lage.anfragen || []).length) h += '<div class="hinweis">' + lage.anfragen.length + ' Rechner möchte' + (lage.anfragen.length > 1 ? "n" : "") + ' sich koppeln. <a href="#rechner">Zu den Rechnern</a></div>';
     h += '<div class="zahlen">' +
       '<div class="zahl"><strong>' + gb(summe) + "</strong><span>Grafikspeicher im Verbund</span></div>" +
       '<div class="zahl"><strong>' + frei + " / " + geraete.length + "</strong><span>Rechner freigegeben</span></div>" +
@@ -150,8 +151,21 @@
       '<p class="muted klein">Aufruf wie jedes andere Modell des Servers, mit dem Namen als <code>model</code>.</p>';
   }
 
+  function anfragenKarten() {
+    var a = lage.anfragen || [];
+    if (!a.length) return "";
+    return "<h2>Möchten sich koppeln</h2><div class=\"raster\">" + a.map(function (x) {
+      return '<div class="karte rechner"><div class="kopf"><span class="punkt warn"></span><h3>' + esc(x.name) + "</h3></div>" +
+        '<div class="muted klein">' + esc(x.adresse) + " · Lendr " + esc(x.version || "?") + "</div>" +
+        '<div><span class="muted klein">Code</span><div class="kopplungscode">' + esc(x.code) + "</div></div>" +
+        '<p class="muted klein">Nur bestätigen, wenn Lendr auf dem Rechner denselben Code zeigt.</p>' +
+        '<div class="knoepfe"><button class="primaer klein" data-anfrage="' + esc(x.id) + '" data-ok="true">Bestätigen</button>' +
+        '<button class="klein gefahr" data-anfrage="' + esc(x.id) + '" data-ok="false">Ablehnen</button></div></div>';
+    }).join("") + "</div>";
+  }
+
   function seiteRechner() {
-    var h = '<div class="leiste"><h1>Rechner</h1></div>';
+    var h = '<div class="leiste"><h1>Rechner</h1></div>' + anfragenKarten();
     var gefunden = lage.gefunden || [];
     if (gefunden.length) {
       h += "<h2>Im Netz gefunden</h2><div class=\"raster\">" + gefunden.map(function (f, i) {
@@ -164,7 +178,7 @@
     h += "<h2>Gekoppelt</h2>";
     var geraete = lage.geraete || [];
     if (!geraete.length) {
-      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>In Lendr unter Einstellungen „Fernverwaltung“ einschalten. Der Rechner erscheint dann oben, oder unten von Hand eintragen.</div>';
+      h += '<div class="leer"><strong>Noch kein Rechner gekoppelt</strong>In Lendr unter „Server“ diese Zentrale wählen (oder ihre Adresse eintragen) und hier den Code bestätigen. Oder in Lendr die Fernverwaltung einschalten und unten von Hand koppeln.</div>';
     } else {
       h += '<div class="raster">' + geraete.map(rechnerKarte).join("") + "</div>";
     }
@@ -286,7 +300,8 @@
     var t = ev.target.closest("button");
     if (!t || !el("seite").contains(t)) return;
     var d = t.dataset;
-    if (t.id === "anwenden") aktion("POST", "/api/verbund/anwenden", undefined, "Übernommen, llama-server startet neu", t);
+    if (d.anfrage) aktion("POST", "/api/anfragen/" + d.anfrage, { ok: d.ok === "true" }, d.ok === "true" ? "Gekoppelt" : "Abgelehnt", t);
+    else if (t.id === "anwenden") aktion("POST", "/api/verbund/anwenden", undefined, "Übernommen, llama-server startet neu", t);
     else if (d.freigabe) aktion("POST", "/api/geraete/" + d.freigabe + "/freigabe", { an: d.an === "true" }, d.an === "true" ? "Freigabe gestartet" : "Freigabe beendet", t);
     else if (d.entkoppeln) { if (confirm("Rechner aus der Zentrale entfernen?")) aktion("DELETE", "/api/geraete/" + d.entkoppeln, undefined, "Entfernt", t); }
     else if (d.speichern || d.buildServer) {

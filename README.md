@@ -93,10 +93,24 @@ Weboberfläche:
 - **Lädt Modelle** von Hugging Face, auch in Teile geteilte.
 - **Anmeldung** per OpenID Connect (Keycloak & Co.) oder eigenen Konten.
 
+Lendr ist dabei der Agent, die Zentrale der Kopf. Gekoppelt wird von Lendr aus:
+
+<p align="center"><img src="docs/server.png" width="640" alt="Lendr: Server"></p>
+
+- Unter **Server** zeigt Lendr die Zentralen im LAN (mDNS), sonst trägt man die Adresse von
+  Hand ein. **Koppeln** schickt eine Anfrage an die Zentrale (Port 50054).
+- Beide Seiten zeigen denselben sechsstelligen Code. In der Zentrale unter **Rechner**
+  bestätigen, fertig: Lendr trägt die Zentrale bei „Erlaubte Server“ ein und schaltet die
+  Fernverwaltung an. Der gemeinsame Schlüssel entsteht per X25519 auf beiden Seiten und geht
+  nie über die Leitung; der Code verrät einen Mann in der Mitte.
+- Ohne Fenster: `Lendr --koppeln 192.168.1.10`.
+- Weiter möglich: in Lendr die Fernverwaltung einschalten, den Schlüssel kopieren und in der
+  Zentrale unter **Von Hand koppeln** eintragen. Oder ganz ohne Zentrale den Server unter
+  Einstellungen eintragen und die `--rpc`-Zeile selbst pflegen.
+
 ### Einrichten
 
-1. In Lendr unter Einstellungen **Fernverwaltung** einschalten. Lendr lauscht dann zusätzlich
-   auf Port 50053, nur für die erlaubten Server.
+1. In Lendr unter **Server** koppeln (siehe oben).
 2. Auf dem Server `lendr-zentrale-linux-amd64` aus den Releases nach
    `/usr/local/bin/lendr-zentrale` legen und als Dienst starten (Beispiel unten).
 3. llama-server im Router-Betrieb mit einer Voreinstellungsdatei, an die `verbund.ini`
@@ -124,7 +138,21 @@ ExecStart=/usr/local/bin/lendr-zentrale
 StateDirectory=lendr-zentrale
 ```
 
-Die Zentrale läuft als root, weil sie llama-server neu startet. `ZENTRALE_SSO_AUS=1` hebt
+Mit `LLAMA_DIENST=` (leer) läuft die Zentrale ohne Rechte als Benutzer des llama-servers;
+den Neustart übernimmt dann eine Pfadeinheit:
+
+```ini
+# llama-verbund.path
+[Path]
+PathChanged=/srv/llama/verbund.ini
+Unit=llama-verbund.service
+# llama-verbund.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart llama-server
+```
+
+Für die Kopplung lauscht sie auf `ZENTRALE_AGENTEN` (Standard `0.0.0.0:50054`). `ZENTRALE_SSO_AUS=1` hebt
 die Anmeldung auf, falls man sich ausgesperrt hat.
 
 ## Was bringt das?

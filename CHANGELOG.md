@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.3.0
+
+- **Agent und Kopf:** Lendr findet Lendr-Zentralen im LAN (neue Seite **Server**) oder
+  bekommt die Adresse von Hand und koppelt sich selbst. Beide Seiten tauschen X25519-Schlüssel,
+  der gemeinsame Schlüssel der Fernverwaltung geht nie über die Leitung. Beide zeigen einen
+  sechsstelligen Code, erst die Bestätigung in der Zentrale schließt die Kopplung ab. Danach
+  stehen die Zentrale bei „Erlaubte Server“ und die Fernverwaltung an.
+- `--koppeln <Adresse>` koppelt ohne Fenster (etwa per SSH).
+- Zentrale: Agenten-Port 50054 nur für Kopplungsanfragen, meldet sich per mDNS als
+  `_lendr-zentrale._tcp`, zeigt Anfragen mit Code zum Bestätigen oder Ablehnen. Sie kann ohne
+  Rechte laufen: ist `LLAMA_DIENST` leer, startet eine systemd-Pfadeinheit llama-server neu.
+
 ## 1.2.0
 
 - **Lendr-Zentrale:** Weboberfläche für den llama.cpp-Server (`lendr-zentrale` für Linux,

@@ -21,3 +21,4 @@ details.einstellen summary { cursor: pointer; font-size: 13px; color: var(--mute
 .abschnitt-kopf { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 28px 0 10px; }
 .abschnitt-kopf h2 { margin: 0; flex: 1; }
 #meldung.gut, #meldung.schlecht { position: sticky; top: 8px; z-index: 20; }
+.kopplungscode { font-size: 28px; font-weight: 700; letter-spacing: .08em; font-variant-numeric: tabular-nums; }

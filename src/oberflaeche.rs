@@ -5,6 +5,7 @@ use crate::autostart;
 use crate::dienst::{self, Dienst, Geteilt, Phase};
 use crate::einstellungen::{Einstellungen, Variante};
 use crate::hintergrund::{self, Symbol};
+use crate::kopplung;
 use crate::verwaltung::{self, Verwaltung};
 use crate::zugang::Zugang;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
@@ -14,6 +15,7 @@ use std::time::Duration;
 #[derive(PartialEq, Clone, Copy)]
 enum Seite {
     Freigabe,
+    Server,
     Einstellungen,
     Protokoll,
 }
@@ -77,6 +79,9 @@ pub struct App {
     verwaltung: Option<Verwaltung>,
     einst_stand: u64,
     schluessel_zeigen: bool,
+    suche: Option<kopplung::Suche>,
+    kopplung: Arc<Mutex<Option<kopplung::Stand>>>,
+    server_eingabe: String,
 }
 
 impl App {
@@ -120,6 +125,7 @@ impl App {
             seite: match seite {
                 "einstellungen" => Seite::Einstellungen,
                 "protokoll" => Seite::Protokoll,
+                "server" => Seite::Server,
                 _ => Seite::Freigabe,
             },
             meldung: None,
@@ -132,6 +138,9 @@ impl App {
             verwaltung: None,
             einst_stand: 0,
             schluessel_zeigen: false,
+            suche: None,
+            kopplung: Arc::default(),
+            server_eingabe: String::new(),
         };
         if app.bild.is_none() {
             app.verwaltung_abgleichen();
@@ -219,6 +228,7 @@ impl App {
                 ui.add_space(14.0);
                 for (s, name) in [
                     (Seite::Freigabe, "Freigabe"),
+                    (Seite::Server, "Server"),
                     (Seite::Einstellungen, "Einstellungen"),
                     (Seite::Protokoll, "Protokoll"),
                 ] {
@@ -565,6 +575,158 @@ impl App {
         }
     }
 
+    fn koppeln_starten(&mut self, ziel: std::net::SocketAddr) {
+        let stand = self.kopplung.clone();
+        let zustand = self.zustand.clone();
+        let ctx = hintergrund::kontext();
+        std::thread::spawn(move || {
+            let melden = |s: kopplung::Stand| {
+                *stand.lock().unwrap() = Some(s);
+                if let Some(c) = &ctx {
+                    c.request_repaint();
+                }
+            };
+            match kopplung::koppeln(ziel, &melden) {
+                Ok((kopf, ip)) => dienst::log(&zustand, format!("Gekoppelt mit {kopf} ({ip})")),
+                Err(e) => {
+                    dienst::log(&zustand, format!("Kopplung: {e}"));
+                    melden(kopplung::Stand::Fehler(e));
+                }
+            }
+        });
+    }
+
+    fn seite_server(&mut self, ui: &mut egui::Ui) {
+        let f = Self::farben(ui.ctx());
+        ui.label(RichText::new("Server").strong().size(22.0));
+        ui.label(
+            RichText::new(
+                "Lendr ist der Agent, die Lendr-Zentrale auf dem llama.cpp-Server der Kopf. \
+                 Nach dem Koppeln steuert die Zentrale Freigabe und Einstellungen und nimmt diese \
+                 Grafikkarte in den Verbund.",
+            )
+            .color(f.muted),
+        );
+        ui.add_space(12.0);
+
+        let stand = self.kopplung.lock().unwrap().clone();
+        let beschaeftigt = matches!(
+            stand,
+            Some(kopplung::Stand::Verbinde(_)) | Some(kopplung::Stand::Code { .. })
+        );
+        if let Some(st) = &stand {
+            Self::karte(ui, "Kopplung", |ui| match st {
+                kopplung::Stand::Verbinde(z) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(format!("Verbinde mit {z} …"));
+                    });
+                }
+                kopplung::Stand::Code { kopf, code } => {
+                    ui.label(format!("{kopf} wartet auf Bestätigung."));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(code).size(34.0).strong());
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "In der Zentrale unter „Rechner“ prüfen, dass dort derselbe Code steht, \
+                             und bestätigen.",
+                        )
+                        .color(f.muted),
+                    );
+                }
+                kopplung::Stand::Fertig { kopf, adresse } => {
+                    ui.label(
+                        RichText::new(format!("Gekoppelt mit {kopf} ({adresse})")).color(f.gut),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "Fernverwaltung ist an, der Server steht bei „Erlaubte Server“.",
+                        )
+                        .color(f.muted),
+                    );
+                }
+                kopplung::Stand::Fehler(e) => {
+                    ui.label(RichText::new(e).color(f.schlecht));
+                }
+            });
+        }
+
+        let funde = self
+            .suche
+            .as_ref()
+            .map(|s| s.funde.lock().unwrap().clone())
+            .unwrap_or_default();
+        let mut ziel = None;
+        Self::karte(ui, "Im Netz gefunden", |ui| {
+            if funde.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Suche nach Lendr-Zentralen im LAN …").color(f.muted));
+                });
+            }
+            for fund in &funde {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&fund.name).strong());
+                    ui.label(RichText::new(fund.adresse.to_string()).color(f.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let knopf =
+                            egui::Button::new(RichText::new("Koppeln").color(Color32::WHITE))
+                                .fill(f.akzent);
+                        if ui.add_enabled(!beschaeftigt, knopf).clicked() {
+                            ziel = Some(std::net::SocketAddr::new(fund.adresse, fund.port));
+                        }
+                    });
+                });
+            }
+        });
+        Self::karte(ui, "Von Hand", |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.server_eingabe)
+                        .hint_text("Adresse der Zentrale, z. B. 192.168.1.10")
+                        .desired_width(280.0),
+                );
+                let knopf = egui::Button::new(RichText::new("Koppeln").color(Color32::WHITE))
+                    .fill(f.akzent);
+                if ui.add_enabled(!beschaeftigt, knopf).clicked() {
+                    match kopplung::adresse_lesen(&self.server_eingabe) {
+                        Ok(a) => ziel = Some(a),
+                        Err(e) => *self.kopplung.lock().unwrap() = Some(kopplung::Stand::Fehler(e)),
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(format!(
+                    "Falls die Suche nichts findet (anderes Netz, mDNS gesperrt). Port {} wird ergänzt.",
+                    kopplung::STANDARD_PORT
+                ))
+                .color(f.muted)
+                .size(12.0),
+            );
+        });
+        if let Some(z) = ziel {
+            self.koppeln_starten(z);
+        }
+
+        Self::karte(ui, "Erlaubte Server", |ui| {
+            if self.einst.erlaubt.trim().is_empty() {
+                ui.label(RichText::new("Noch keiner.").color(f.muted));
+            } else {
+                ui.label(&self.einst.erlaubt);
+            }
+            ui.label(
+                RichText::new(if self.einst.fernverwaltung {
+                    "Fernverwaltung an. Ohne Zentrale lässt sich ein Server weiter unter Einstellungen eintragen."
+                } else {
+                    "Fernverwaltung aus. Ohne Zentrale lässt sich ein Server weiter unter Einstellungen eintragen."
+                })
+                .color(f.muted)
+                .size(12.0),
+            );
+        });
+    }
+
     fn seite_protokoll(&mut self, ui: &mut egui::Ui) {
         let zeilen: Vec<String> = self
             .zustand
@@ -599,8 +761,25 @@ impl eframe::App for App {
         let stand = verwaltung::EINSTELLUNGEN_STAND.load(std::sync::atomic::Ordering::Relaxed);
         if stand != self.einst_stand {
             self.einst_stand = stand;
+            let alt = self.einst.clone();
             self.einst = Einstellungen::laden();
             self.entwurf = self.einst.clone();
+            // Nach einer Kopplung: Fernverwaltung mit neuem Schlüssel starten.
+            if alt.fernverwaltung != self.einst.fernverwaltung
+                || alt.schluessel != self.einst.schluessel
+                || alt.port != self.einst.port
+            {
+                self.verwaltung_abgleichen();
+            }
+        }
+        // Nach Zentralen im LAN nur suchen, solange die Seite offen ist.
+        if self.seite == Seite::Server {
+            if self.suche.is_none() {
+                self.suche = kopplung::Suche::starten();
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(700));
+        } else if self.suche.is_some() {
+            self.suche = None;
         }
         let laeuft = self.dienst.lock().unwrap().laeuft();
         if let Some(s) = &mut self.symbol {
@@ -623,6 +802,7 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| match self.seite {
                     Seite::Freigabe => self.seite_freigabe(ui),
+                    Seite::Server => self.seite_server(ui),
                     Seite::Einstellungen => self.seite_einstellungen(ui),
                     Seite::Protokoll => self.seite_protokoll(ui),
                 });
@@ -630,7 +810,8 @@ impl eframe::App for App {
 
         // Bild für Prüfungen ohne Bildschirm: nach ein paar Bildern aufnehmen und beenden.
         if let Some(pfad) = self.bild.clone() {
-            if !self.bild_angefordert && ctx.cumulative_pass_nr() > 5 {
+            if !self.bild_angefordert && ctx.cumulative_pass_nr() > 5 && ctx.input(|i| i.time) > 4.0
+            {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
                 self.bild_angefordert = true;
             }

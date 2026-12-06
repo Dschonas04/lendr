@@ -42,6 +42,8 @@ type Konfig struct {
 	Build        string
 	// Erlaubte Hostnamen im Host-Kopf, dazu immer jede IP-Adresse (gegen DNS-Rebinding).
 	Hosts []string
+	// Adresse für Lendr-Agenten (Kopplung), leer = aus.
+	Agenten string
 }
 
 func umgebung(name, vorgabe string) string {
@@ -64,6 +66,7 @@ type Zentrale struct {
 	serverLage *ServerLage
 	meldMu     sync.Mutex
 	meldungen  []string
+	anfragen   Anfragen
 }
 
 func (z *Zentrale) melden(text string) {
@@ -87,10 +90,15 @@ func main() {
 		LlamaURL:     strings.TrimRight(umgebung("LLAMA_URL", "http://127.0.0.1:31434"), "/"),
 		ModellOrdner: umgebung("LLAMA_MODELLE", "/srv/llama/models"),
 		VerbundIni:   umgebung("VERBUND_INI", "/srv/llama/verbund.ini"),
-		Dienst:       umgebung("LLAMA_DIENST", "llama-server"),
+		Dienst:       "llama-server",
 		RPCKopf:      umgebung("LLAMA_RPC_KOPF", ""),
 		Build:        umgebung("LLAMA_BUILD", ""),
 		Hosts:        strings.Split(umgebung("ZENTRALE_HOSTS", ""), ","),
+		Agenten:      umgebung("ZENTRALE_AGENTEN", "0.0.0.0:50054"),
+	}
+	// Leer gesetzt: kein Neustart durch die Zentrale (übernimmt eine Pfadeinheit).
+	if v, ok := os.LookupEnv("LLAMA_DIENST"); ok {
+		cfg.Dienst = v
 	}
 	daten, err := datenLaden(cfg.Daten)
 	if err != nil {
@@ -111,6 +119,19 @@ func main() {
 		}
 	}()
 	go z.automatisch()
+	if cfg.Agenten != "" {
+		_, p, _ := net.SplitHostPort(cfg.Agenten)
+		port, _ := strconv.Atoi(p)
+		go z.mdnsAntworten(port)
+		go func() {
+			a := &http.Server{Addr: cfg.Agenten, Handler: z.agentenWege(), ReadHeaderTimeout: 5 * time.Second,
+				ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
+			log.Printf("Agenten-Port %s", cfg.Agenten)
+			if err := a.ListenAndServe(); err != nil {
+				log.Printf("Agenten-Port: %v", err)
+			}
+		}()
+	}
 
 	log.Printf("Lendr-Zentrale %s auf %s", version, cfg.Adresse)
 	srv := &http.Server{Addr: cfg.Adresse, Handler: z.wege(), ReadHeaderTimeout: 10 * time.Second}
@@ -141,6 +162,7 @@ func (z *Zentrale) wege() http.Handler {
 		return z.anwenden("Von Hand", true)
 	}))
 	m.HandleFunc("POST /api/verbund/automatisch", z.aenderung(z.automatikSetzen))
+	m.HandleFunc("POST /api/anfragen/{id}", z.aenderung(z.anfrageBeantworten))
 	m.HandleFunc("POST /api/laden", z.aenderung(z.ladenStarten))
 	m.HandleFunc("DELETE /api/laden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
 		z.lader.abbrechen()
@@ -267,6 +289,8 @@ func (z *Zentrale) lage(w http.ResponseWriter, r *http.Request) {
 		"meldungen":   meldungen,
 		"nutzer":      nutzer,
 		"geschuetzt":  z.sso.Geschuetzt(),
+		"anfragen":    z.anfragen.offen(),
+		"agenten":     z.cfg.Agenten,
 	})
 }
 

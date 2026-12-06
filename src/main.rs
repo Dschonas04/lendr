@@ -5,6 +5,7 @@
 //!   lendr                  Fenster öffnen
 //!   lendr --hintergrund    ohne Fenster im Infobereich starten und freigeben (Autostart)
 //!   lendr --ohne-fenster   nur freigeben, Ausgabe auf der Konsole (z. B. per SSH)
+//!   lendr --koppeln <adr>  mit einer Lendr-Zentrale koppeln (Code dort bestätigen)
 //!   lendr --bild x.png     Fenster als Bild speichern und beenden (Prüfung)
 
 mod aktualisierung;
@@ -12,6 +13,7 @@ mod autostart;
 mod dienst;
 mod einstellungen;
 mod hintergrund;
+mod kopplung;
 mod llama;
 mod oberflaeche;
 mod verwaltung;
@@ -128,6 +130,33 @@ fn main() {
     }
     if args.iter().any(|a| a == "--ohne-fenster") {
         ohne_fenster();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--koppeln") {
+        #[cfg(windows)]
+        konsole_anhaengen();
+        let ziel = match kopplung::adresse_lesen(args.get(i + 1).map(String::as_str).unwrap_or(""))
+        {
+            Ok(z) => z,
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
+        };
+        let melden = |s: kopplung::Stand| match s {
+            kopplung::Stand::Verbinde(z) => println!("Verbinde mit {z} …"),
+            kopplung::Stand::Code { kopf, code } => {
+                println!("{kopf}: Code {code}. Bitte in der Zentrale unter Rechner bestätigen.")
+            }
+            kopplung::Stand::Fertig { kopf, adresse } => {
+                println!("Gekoppelt mit {kopf} ({adresse}).")
+            }
+            kopplung::Stand::Fehler(e) => eprintln!("{e}"),
+        };
+        if let Err(e) = kopplung::koppeln(ziel, &melden) {
+            eprintln!("Kopplung: {e}");
+            std::process::exit(1);
+        }
         return;
     }
     if args.iter().any(|a| a == "--version") {
