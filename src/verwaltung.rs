@@ -156,6 +156,7 @@ impl Gesehen {
 }
 
 pub struct Verwaltung {
+    pub port: u16,
     server: Arc<tiny_http::Server>,
     stopp: Arc<AtomicBool>,
     faden: Option<std::thread::JoinHandle<()>>,
@@ -184,6 +185,7 @@ impl Verwaltung {
         dienst::log(&zustand, format!("Fernverwaltung an, Port {port}"));
         let mdns = ankuendigen(port, e.port).ok();
         Ok(Self {
+            port,
             server,
             stopp,
             faden: Some(faden),

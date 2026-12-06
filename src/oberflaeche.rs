@@ -156,11 +156,25 @@ impl App {
 
     /// Fernverwaltung passend zu den Einstellungen starten oder beenden.
     fn verwaltung_abgleichen(&mut self) {
+        // Läuft sie schon auf dem richtigen Port, bleibt sie (sie liest die Einstellungen bei
+        // jeder Anfrage neu). Neu starten nur bei Portwechsel: den alten Port gibt das System
+        // nicht sofort frei, darum ein paar Versuche.
+        let port = self.einst.verwaltungs_port();
+        if self.einst.fernverwaltung && self.verwaltung.as_ref().is_some_and(|v| v.port == port) {
+            return;
+        }
         self.verwaltung = None;
-        if self.einst.fernverwaltung {
+        if !self.einst.fernverwaltung {
+            return;
+        }
+        for versuch in 0..10 {
             match Verwaltung::starten(self.dienst.clone(), self.zustand.clone()) {
-                Ok(v) => self.verwaltung = Some(v),
-                Err(e) => dienst::log(&self.zustand, e),
+                Ok(v) => {
+                    self.verwaltung = Some(v);
+                    return;
+                }
+                Err(e) if versuch == 9 => dienst::log(&self.zustand, e),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(300)),
             }
         }
     }

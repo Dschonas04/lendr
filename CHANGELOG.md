@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.5.3
+
+- Fenster: Nach dem Beitritt blieb die Fernverwaltung aus („Port 50053 belegt“), weil Lendr
+  sie neu startete, bevor der alte Port frei war. Sie läuft jetzt einfach weiter.
+
 ## 1.5.2
 
 - Zentrale vergleicht die Zieladresse des Beitritts mit der echten lokalen Adresse der
