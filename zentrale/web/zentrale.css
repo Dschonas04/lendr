@@ -52,3 +52,67 @@ td.aktionen button + button { margin-left: 6px; }
 .raster.breit { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
 .auslastung .last .klein:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .auslastung .last .muted { white-space: nowrap; }
+
+/* 2.2: Speicherkarte statt Kennzahlkacheln, Zustände als Wort, Listen ohne Kästen */
+.zustand { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.zustand::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--rand2); flex: none; }
+.zustand.gut { color: var(--gut); } .zustand.gut::before { background: var(--gut); }
+.zustand.warn { color: var(--warn); } .zustand.warn::before { background: var(--warn); }
+.zustand.schlecht { color: var(--schlecht); } .zustand.schlecht::before { background: var(--schlecht); }
+.zustand.info { color: var(--akzent-lesbar); } .zustand.info::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--akzent-lesbar); }
+.knapp { color: var(--warn); font-size: 12px; margin-left: 4px; }
+button.leise { background: transparent; border-color: transparent; color: var(--muted); }
+button.leise:hover { color: var(--text); background: var(--hover); }
+
+.speicherkarte { margin: 4px 0 36px; display: grid; grid-template-columns: max-content 1fr; column-gap: 18px; row-gap: 10px; align-items: center; }
+.speicher-summe { grid-column: 1 / -1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 8px; }
+.speicher-summe .gross { font-size: 56px; font-weight: 650; line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.speicher-summe .einheit { font-size: 17px; font-weight: 500; margin-right: 8px; }
+.tank { display: contents; }
+.tank-wo { font-size: 13px; color: var(--muted); text-align: right; }
+.tank-koerper { position: relative; height: 38px; min-width: 150px; border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--akzent) 55%, var(--rand2));
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--akzent) 7%, transparent) 6px 7px), var(--flaeche);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 12px; overflow: hidden; }
+.tank-fuellung { position: absolute; inset: 0 auto 0 0; background: var(--akzent); opacity: .9; transition: width .6s ease; }
+.tank-name, .tank-zahl { position: relative; font-size: 13px; font-weight: 500; }
+.tank-zahl { font-variant-numeric: tabular-nums; color: var(--muted); }
+.tank.abseits .tank-koerper { border-style: dashed; border-color: var(--rand2); background: transparent; }
+.tank.abseits .tank-koerper, .tank.abseits .tank-wo { opacity: .55; }
+.speicherkarte > p { grid-column: 2; margin: 2px 0 0; }
+@media (prefers-reduced-motion: reduce) { .tank-fuellung { transition: none; } }
+
+.zweispaltig { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 8px 48px; }
+.zweispaltig .abschnitt-kopf { margin-top: 0; }
+ul.zeilen { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rand); }
+ul.zeilen li { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--rand); }
+ul.zeilen .haupt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+ul.zeilen .haupt strong { font-weight: 550; overflow-wrap: anywhere; }
+ul.zeilen .knoepfe { display: flex; gap: 4px; }
+
+details.technik, details.aufklapp { margin-top: 28px; border: none; background: none; padding: 0; }
+details.aufklapp + details.aufklapp { margin-top: 14px; }
+details.technik > summary, details.aufklapp > summary { cursor: pointer; list-style: none; font-weight: 550; display: inline-flex; gap: 10px; align-items: baseline; }
+details.technik > summary { color: var(--muted); font-weight: 500; font-size: 14px; }
+details.technik > summary::-webkit-details-marker, details.aufklapp > summary::-webkit-details-marker { display: none; }
+details.technik > summary::before, details.aufklapp > summary::before { content: "+"; width: 12px; color: var(--muted); font-weight: 400; }
+details.technik[open] > summary::before, details.aufklapp[open] > summary::before { content: "−"; }
+details.aufklapp > summary .muted, details.technik > summary .muted { font-weight: 400; font-size: 13px; }
+details.aufklapp[open] { padding-left: 22px; }
+details.aufklapp[open] > summary { margin: 0 0 10px -22px; }
+details.technik[open] { padding-left: 22px; }
+details.technik[open] > summary { margin-left: -22px; }
+
+.einleitung { max-width: 70ch; color: var(--muted); }
+.tabellenrahmen { border: none; background: none; }
+table.modelle th { font-weight: 500; color: var(--muted); font-size: 13px; background: none; }
+table.modelle td, table.modelle th { padding-left: 0; }
+table.modelle td:first-child strong { font-weight: 550; }
+
+/* Rechnerseite: Rechner als Abschnitte mit Linie, nicht als Kacheln */
+.raster.breit { gap: 0 40px; }
+.raster.breit .karte.rechner { background: none; border: none; border-top: 2px solid var(--text); border-radius: 0; padding: 14px 0 22px; }
+.raster.breit .karte.rechner .kopf h3 { font-size: 18px; font-weight: 600; }
+table.modelle { background: none; border: none; border-radius: 0; border-top: 1px solid var(--rand); }
+.raster.breit .karte.rechner .kopf { flex-direction: column; align-items: flex-start; gap: 2px; }
+.tank-koerper:has(.tank-fuellung[style*="width:0%"]) .tank-name { color: var(--text); }
+.tank-fuellung + .tank-name { mix-blend-mode: normal; }

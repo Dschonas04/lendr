@@ -185,7 +185,10 @@ func (z *Zentrale) wege() http.Handler {
 	m.HandleFunc("POST /api/modelle", z.aenderung(z.modellDazu))
 	m.HandleFunc("DELETE /api/modelle/{name}", z.aenderung(z.modellWeg))
 	m.HandleFunc("POST /api/server/modelle/{name}/entladen", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
-		return z.modellEntladen(r.PathValue("name"))
+		return z.modellSteuern(r.PathValue("name"), false)
+	}))
+	m.HandleFunc("POST /api/server/modelle/{name}/starten", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
+		return z.modellSteuern(r.PathValue("name"), true)
 	}))
 	m.HandleFunc("POST /api/verbund/anwenden", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
 		return z.anwenden("Von Hand", true)

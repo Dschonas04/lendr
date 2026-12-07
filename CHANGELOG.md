@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.2.0
+
+- Zentrale neu gestaltet: Übersicht zeigt den Grafikspeicher als Karte je Grafikkarte statt Kennzahlkacheln, Listen statt Kartenstapel, Zustände als Wort statt Pillen.
+- Modelle per Knopf starten oder ein schlafendes wecken.
+- „Verbund“ heißt jetzt „Cluster“.
+
 ## 2.1.0
 
 Zentrale:

@@ -83,7 +83,7 @@ func (z *Zentrale) anwenden(grund string, erzwingen bool) error {
 		return err
 	}
 	_ = z.daten.aendern(func(x *datenInhalt) error { x.Angewendet = rpc; return nil })
-	z.melden(fmt.Sprintf("%s: Verbund %s, llama-server startet neu", grund, beschreibeRPC(rpc)))
+	z.melden(fmt.Sprintf("%s: Cluster %s, llama-server startet neu", grund, beschreibeRPC(rpc)))
 	if z.cfg.Dienst == "" {
 		// Neustart übernimmt eine Pfadeinheit (die Zentrale läuft dann ohne Rechte).
 		return nil
@@ -280,16 +280,43 @@ func rpcProtokollLesen(kopf string) string {
 	return wert("RPC_PROTO_MAJOR_VERSION") + "." + wert("RPC_PROTO_MINOR_VERSION") + "." + wert("RPC_PROTO_PATCH_VERSION")
 }
 
-// modellEntladen bittet den Router, ein Modell sofort zu entladen (die nächste Anfrage lädt es wieder).
-func (z *Zentrale) modellEntladen(name string) error {
+// modellSteuern lädt ein Modell (an) oder entlädt es sofort (aus) über den Router.
+// Ein schlafendes Modell weckt eine kleine Anfrage, das Laden selbst läuft im Hintergrund weiter.
+func (z *Zentrale) modellSteuern(name string, an bool) error {
 	z.serverMu.RLock()
 	s := z.serverLage
 	z.serverMu.RUnlock()
-	if s == nil || !slices.ContainsFunc(s.Modelle, func(m ServerModell) bool { return m.ID == name }) {
+	var status string
+	if s != nil {
+		for _, m := range s.Modelle {
+			if m.ID == name {
+				status = m.Status
+			}
+		}
+	}
+	if status == "" {
 		return fmt.Errorf("Modell %q kennt der Server nicht", name)
 	}
-	koerper, _ := json.Marshal(map[string]string{"model": name})
-	a, err := serverClient.Post(z.cfg.LlamaURL+"/models/unload", "application/json", bytes.NewReader(koerper))
+	pfad, koerper := "/models/unload", map[string]any{"model": name}
+	switch {
+	case an && status == "sleeping":
+		pfad, koerper = "/v1/completions", map[string]any{"model": name, "prompt": " ", "max_tokens": 1}
+	case an:
+		pfad = "/models/load"
+	}
+	roh, _ := json.Marshal(koerper)
+	// Wecken wartet nicht aufs Ende, das Laden kann bei großen Modellen Minuten dauern.
+	if pfad == "/v1/completions" {
+		go func() {
+			if a, err := http.Post(z.cfg.LlamaURL+pfad, "application/json", bytes.NewReader(roh)); err == nil {
+				a.Body.Close()
+			}
+			z.serverAbfragen()
+		}()
+		z.melden("Modell " + name + " wird geweckt")
+		return nil
+	}
+	a, err := serverClient.Post(z.cfg.LlamaURL+pfad, "application/json", bytes.NewReader(roh))
 	if err != nil {
 		return fmt.Errorf("llama-server nicht erreichbar: %w", err)
 	}
@@ -298,7 +325,11 @@ func (z *Zentrale) modellEntladen(name string) error {
 		t, _ := io.ReadAll(io.LimitReader(a.Body, 300))
 		return fmt.Errorf("llama-server: %s", strings.TrimSpace(string(t)))
 	}
-	z.melden("Modell " + name + " entladen")
+	if an {
+		z.melden("Modell " + name + " wird gestartet")
+	} else {
+		z.melden("Modell " + name + " entladen")
+	}
 	z.serverAbfragen()
 	return nil
 }

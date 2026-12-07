@@ -753,7 +753,7 @@ impl App {
             RichText::new(
                 "Spreadr ist der Agent, die Spreadr-Zentrale auf dem llama.cpp-Server der Kopf. \
                  Nach dem Koppeln steuert die Zentrale Freigabe und Einstellungen und nimmt diese \
-                 Grafikkarte in den Verbund.",
+                 Grafikkarte in den Cluster.",
             )
             .color(f.muted),
         );
