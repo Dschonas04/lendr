@@ -184,6 +184,7 @@ func (z *Zentrale) wege() http.Handler {
 	m.HandleFunc("POST /api/geraete/{id}/verbund", z.aenderung(z.imVerbund))
 	m.HandleFunc("POST /api/modelle", z.aenderung(z.modellDazu))
 	m.HandleFunc("DELETE /api/modelle/{name}", z.aenderung(z.modellWeg))
+	m.HandleFunc("POST /api/modelle/{name}/kontext", z.aenderung(z.modellKontext))
 	m.HandleFunc("POST /api/server/modelle/{name}/entladen", z.aenderung(func(w http.ResponseWriter, r *http.Request) error {
 		return z.modellSteuern(r.PathValue("name"), false)
 	}))
@@ -512,6 +513,34 @@ func (z *Zentrale) modellWeg(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return z.anwenden("Modell "+name+" entfernt", true)
+}
+
+// modellKontext ändert den Kontext eines Cluster-Modells; llama-server startet dafür neu.
+func (z *Zentrale) modellKontext(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	var e struct{ Kontext int }
+	if err := lesenJSON(r, &e); err != nil {
+		return err
+	}
+	if e.Kontext < 2048 || e.Kontext > 1<<20 {
+		return errors.New("Kontext zwischen 2048 und 1048576 Token")
+	}
+	gefunden := false
+	if err := z.daten.aendern(func(d *datenInhalt) error {
+		for i := range d.Modelle {
+			if d.Modelle[i].Name == name {
+				d.Modelle[i].Kontext = e.Kontext
+				gefunden = true
+			}
+		}
+		if !gefunden {
+			return errors.New("kein Cluster-Modell mit diesem Namen")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return z.anwenden(fmt.Sprintf("Modell %s: Kontext %d", name, e.Kontext), true)
 }
 
 func (z *Zentrale) automatikSetzen(w http.ResponseWriter, r *http.Request) error {

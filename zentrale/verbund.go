@@ -153,6 +153,8 @@ type ServerModell struct {
 	Kontext int    `json:"kontext,omitempty"`
 	// Ruhe: Sekunden ohne Anfrage, bis das Modell schläft und den Grafikspeicher freigibt (0 = nie).
 	Ruhe int `json:"ruhe,omitempty"`
+	// Gescheitert: der letzte Start ist abgebrochen (meist zu wenig Speicher für Modell und Kontext).
+	Gescheitert bool `json:"gescheitert,omitempty"`
 }
 
 // ModellDatei ist eine GGUF-Datei im Modellordner.
@@ -173,8 +175,9 @@ func (z *Zentrale) serverAbfragen() {
 			Data []struct {
 				ID     string `json:"id"`
 				Status struct {
-					Value string   `json:"value"`
-					Args  []string `json:"args"`
+					Value  string   `json:"value"`
+					Args   []string `json:"args"`
+					Failed bool     `json:"failed"`
 				} `json:"status"`
 			} `json:"data"`
 		}
@@ -185,7 +188,7 @@ func (z *Zentrale) serverAbfragen() {
 				verbund[m.Name] = true
 			}
 			for _, m := range roh.Data {
-				sm := ServerModell{ID: m.ID, Status: m.Status.Value, Verbund: verbund[m.ID]}
+				sm := ServerModell{ID: m.ID, Status: m.Status.Value, Verbund: verbund[m.ID], Gescheitert: m.Status.Failed && m.Status.Value == "unloaded"}
 				for i, x := range m.Status.Args {
 					if i+1 >= len(m.Status.Args) {
 						break
@@ -327,9 +330,42 @@ func (z *Zentrale) modellSteuern(name string, an bool) error {
 	}
 	if an {
 		z.melden("Modell " + name + " wird gestartet")
+		go z.startBeobachten(name)
 	} else {
 		z.melden("Modell " + name + " entladen")
 	}
 	z.serverAbfragen()
 	return nil
+}
+
+// startBeobachten fragt nach einem Start den Router, bis das Modell läuft oder der
+// Start scheitert, und schreibt das Ergebnis ins Protokoll.
+func (z *Zentrale) startBeobachten(name string) {
+	for i := 0; i < 240; i++ {
+		time.Sleep(5 * time.Second)
+		z.serverAbfragen()
+		z.serverMu.RLock()
+		s := z.serverLage
+		z.serverMu.RUnlock()
+		if s == nil {
+			continue
+		}
+		for _, m := range s.Modelle {
+			if m.ID != name {
+				continue
+			}
+			switch {
+			case m.Status == "loaded":
+				z.melden("Modell " + name + " läuft")
+				return
+			case m.Gescheitert && i > 0:
+				if m.Verbund {
+					z.melden("Modell " + name + " konnte nicht starten: zu wenig Speicher im Cluster für Modell und Kontext. Kontext verkleinern oder mehr Rechner in den Cluster nehmen.")
+				} else {
+					z.melden("Modell " + name + " konnte nicht starten: zu wenig Grafikspeicher.")
+				}
+				return
+			}
+		}
+	}
 }

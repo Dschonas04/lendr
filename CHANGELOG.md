@@ -1,5 +1,10 @@
 # Änderungen
 
+## 2.2.1
+
+- Zentrale: Ein gescheiterter Modellstart steht jetzt in der Tabelle („Start gescheitert“) und im Protokoll, mit Grund. Vorher passierte scheinbar nichts.
+- Zentrale: Kontext eines Cluster-Modells per Klick auf die Zahl ändern.
+
 ## 2.2.0
 
 - Zentrale neu gestaltet: Übersicht zeigt den Grafikspeicher als Karte je Grafikkarte statt Kennzahlkacheln, Listen statt Kartenstapel, Zustände als Wort statt Pillen.

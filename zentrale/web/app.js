@@ -115,13 +115,14 @@
     return sek % 60 === 0 ? (sek / 60) + " min" : sek + " s";
   }
   // Status eines Server-Modells als Pille.
-  function modellStatus(st) {
+  function modellStatus(st, gescheitert) {
     var m = {
       loaded: ["gut", "geladen", "belegt gerade Grafikspeicher"],
       loading: ["warn", "lädt …", "wird gerade geladen"],
       sleeping: ["info", "schläft", "Grafikspeicher frei, wacht bei der nächsten Anfrage auf"],
       unloaded: ["", "aus", "lädt bei der nächsten Anfrage"]
     }[st] || ["", st || "?", ""];
+    if (gescheitert && st === "unloaded") m = ["schlecht", "Start gescheitert", "zu wenig Speicher für Modell und Kontext, siehe Protokoll"];
     return '<span class="zustand ' + m[0] + '" title="' + esc(m[2]) + '">' + esc(m[1]) + "</span>";
   }
   function serverModelle() { return ((lage.server || {}).modelle || []); }
@@ -242,12 +243,13 @@
       var bytes = dateiGroesse(datei);
       var passt = v && bytes && summe ? (bytes / 1048576 * 1.15 < summe ? "" : ' <span class="knapp" title="Braucht fast den ganzen Cluster-Speicher">knapp</span>') : "";
       var ex = v ? Object.keys(v.extra || {}).map(function (k) { return k + " = " + v.extra[k]; }) : [];
-      var st = m.status === "neu" ? '<span class="zustand warn">nach Neustart</span>' : modellStatus(m.status);
+      var st = m.status === "neu" ? '<span class="zustand warn">nach Neustart</span>' : modellStatus(m.status, m.gescheitert);
       return "<tr><td><strong>" + esc(m.id) + '</strong><div class="muted klein">' + esc(datei.split("/").pop()) + "</div>" +
         (ex.length ? '<div class="muted klein"><code>' + ex.map(esc).join("<br>") + "</code></div>" : "") + "</td>" +
         "<td>" + (v ? "Cluster" : '<span class="muted">Server</span>') + "</td>" +
         '<td class="zahlspalte">' + (bytes ? gbBytes(bytes) : "") + passt + "</td>" +
-        '<td class="zahlspalte">' + ((v && v.kontext) || m.kontext ? ((v && v.kontext) || m.kontext).toLocaleString("de-DE") : "") + "</td>" +
+        '<td class="zahlspalte">' + (v ? '<button class="klein leise zahl" data-kontext="' + esc(m.id) + '" data-wert="' + v.kontext + '" title="Kontext ändern">' + v.kontext.toLocaleString("de-DE") + "</button>"
+          : (m.kontext ? m.kontext.toLocaleString("de-DE") : "")) + "</td>" +
         "<td>" + st + '</td><td class="aktionen">' + entladenKnopf(m) +
         (v ? '<button class="klein leise" data-modell-weg="' + esc(m.id) + '" title="Aus dem Cluster nehmen, die Datei bleibt">Aus dem Cluster</button>' : "") + "</td></tr>";
     }).join("");
@@ -463,6 +465,10 @@
       var extra = {};
       el("m-extra").value.split("\n").forEach(function (z) { var i = z.indexOf("="); if (i > 0) extra[z.slice(0, i).trim()] = z.slice(i + 1).trim(); });
       aktion("POST", "/api/modelle", { datei: sel.value, name: el("m-name").value || sel.selectedOptions[0].dataset.name, kontext: +el("m-kontext").value, extra: extra }, "Im Cluster, llama-server startet neu", t);
+    }
+    else if (d.kontext) {
+      var neu = prompt("Kontext für " + d.kontext + " in Token (llama-server startet dafür neu):", d.wert);
+      if (neu) aktion("POST", "/api/modelle/" + encodeURIComponent(d.kontext) + "/kontext", { kontext: parseInt(neu.replace(/\D/g, ""), 10) }, "Kontext geändert, llama-server startet neu", t);
     }
     else if (d.starten) aktion("POST", "/api/server/modelle/" + encodeURIComponent(d.starten) + "/starten", undefined, d.starten + " wird gestartet", t);
     else if (d.entladen) aktion("POST", "/api/server/modelle/" + encodeURIComponent(d.entladen) + "/entladen", undefined, d.entladen + " entladen", t);
