@@ -36,7 +36,9 @@ pub fn aktuell() -> Option<Auslastung> {
 }
 
 fn messen() {
-    let mut s = sysinfo::System::new();
+    let Ok(mut s) = sysinfo::System::new() else {
+        return;
+    };
     loop {
         s.refresh_memory();
         s.refresh_cpu_usage();
