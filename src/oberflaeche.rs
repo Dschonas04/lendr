@@ -203,33 +203,40 @@ impl App {
         v.hyperlink_color = f.akzent;
         for w in [&mut v.widgets.inactive, &mut v.widgets.noninteractive] {
             w.bg_stroke = Stroke::new(1.0_f32, f.rand);
-            w.corner_radius = CornerRadius::same(6);
+            w.corner_radius = CornerRadius::same(4);
         }
         v.widgets.inactive.weak_bg_fill = f.flaeche;
         v.widgets.inactive.bg_fill = f.flaeche;
         v.widgets.hovered.weak_bg_fill = f.hover;
         v.widgets.hovered.bg_fill = f.hover;
         v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, f.rand);
-        v.widgets.hovered.corner_radius = CornerRadius::same(6);
-        v.widgets.active.corner_radius = CornerRadius::same(6);
+        v.widgets.hovered.corner_radius = CornerRadius::same(4);
+        v.widgets.active.corner_radius = CornerRadius::same(4);
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, f.rand);
         ctx.set_style(s);
     }
 
+    /// Abschnitt ohne Kasten: kleine Überschrift, Inhalt auf derselben Fläche, feine Linie darunter.
     fn karte(ui: &mut egui::Ui, titel: &str, inhalt: impl FnOnce(&mut egui::Ui)) {
         let f = Self::farben(ui.ctx());
-        egui::Frame::new()
-            .fill(f.flaeche)
-            .stroke(Stroke::new(1.0_f32, f.rand))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(16)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(titel).strong().size(15.0));
-                ui.add_space(4.0);
-                inhalt(ui);
-            });
-        ui.add_space(12.0);
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(titel.to_uppercase())
+                .color(f.muted)
+                .size(11.0)
+                .strong()
+                .extra_letter_spacing(0.6),
+        );
+        ui.add_space(6.0);
+        ui.scope(|ui| {
+            ui.set_width(ui.available_width());
+            inhalt(ui);
+        });
+        ui.add_space(14.0);
+        let breite = ui.available_width();
+        let (r, _) = ui.allocate_exact_size(Vec2::new(breite, 1.0), egui::Sense::hover());
+        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, f.rand));
+        ui.add_space(10.0);
     }
 
     fn seitenleiste(&mut self, ctx: &egui::Context) {
@@ -292,10 +299,9 @@ impl App {
         let neuer = self.neuer.lock().unwrap().clone();
         if let Some(n) = neuer {
             egui::Frame::new()
-                .fill(f.akzent.gamma_multiply(0.15))
-                .stroke(Stroke::new(1.0_f32, f.akzent))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(12)
+                .fill(f.akzent.gamma_multiply(0.10))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -1059,7 +1065,7 @@ impl eframe::App for App {
         self.seitenleiste(ctx);
         let f = Self::farben(ctx);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(f.bg).inner_margin(20))
+            .frame(egui::Frame::new().fill(f.bg).inner_margin(egui::Margin::symmetric(32, 24)))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| match self.seite {
                     Seite::Freigabe => self.seite_freigabe(ui),
