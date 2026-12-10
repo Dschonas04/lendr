@@ -105,7 +105,7 @@
     return html;
   }
   function farbe(i) {
-    return ["var(--akzent)", "color-mix(in srgb, var(--akzent) 60%, var(--gut))", "var(--gut)", "var(--warn)", "var(--info)"][i % 5];
+    return ["var(--akzent)", "var(--gut)", "var(--warn)", "var(--info)", "var(--rand2)"][i % 5];
   }
 
   // ---- Seiten ----

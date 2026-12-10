@@ -27,8 +27,7 @@
     return GRUND[t] ? t : "grau";
   }
   function anwenden() {
-    var t = ton(), a = lies("akzent") || "#1b6ec2";
-    if (!/^#[0-9a-fA-F]{6}$/.test(a)) a = "#1b6ec2";
+    var t = ton(), a = t === "dunkel" ? "#ecebe8" : "#252523";
     d.setAttribute("data-grundton", t);
     d.style.setProperty("--akzent", a);
     d.style.setProperty("--akzent-text", kontrast(a, "#ffffff") >= 3 ? "#ffffff" : "#1f1f1e");
@@ -40,7 +39,7 @@
   anwenden();
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", anwenden);
 
-  var AKZENTE = [["#1b6ec2", "Blau"], ["#2ea043", "Grün"], ["#8250df", "Violett"], ["#bf5b04", "Bernstein"], ["#cf222e", "Rot"], ["#57606a", "Graphit"]];
+  var AKZENTE = [];
   var TOENE = [["auto", "Wie System"], ["grau", "Grauweiß"], ["weiss", "Reinweiß"], ["dunkel", "Dunkel"]];
 
   function umschalten() {

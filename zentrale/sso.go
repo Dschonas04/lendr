@@ -734,10 +734,10 @@ func ssoJSON(w http.ResponseWriter, code int, v any) {
 
 // Die Anmeldeseite sieht aus wie die von Nexora: graue Fläche, eine Karte,
 // ein blauer Knopf. Hell oder dunkel nach Systemeinstellung.
-const ssoSeitenStil = `:root{--bg:#f7f7f6;--flaeche:#fff;--grund:#efefed;--text:#37352f;--muted:#86847f;--border:#e2e2df;--accent:#1b6ec2;
---fehler-bg:#fdecea;--fehler-text:#c0392b;--ok-bg:rgba(46,160,67,.12);--ok-text:#1a7f37;--radius:6px;color-scheme:light dark}
+const ssoSeitenStil = `:root{--bg:#f7f7f6;--flaeche:#fff;--grund:#efefed;--text:#37352f;--muted:#86847f;--border:#e2e2df;--accent:#252523;--accent-text:#fff;
+--fehler-bg:#ececea;--fehler-text:#252523;--ok-bg:#ececea;--ok-text:#4a4843;--radius:6px;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--bg:#1f1f1e;--flaeche:#2a2a28;--grund:#191918;--text:#e6e5e2;--muted:#9a9892;--border:#3a3a37;
---accent:#2f80d1;--fehler-bg:rgba(207,34,46,.16);--fehler-text:#f28b82;--ok-bg:rgba(46,160,67,.16);--ok-text:#7ee2a0}}
+--accent:#ecebe8;--accent-text:#1f1f1e;--fehler-bg:#333330;--fehler-text:#ecebe8;--ok-bg:#333330;--ok-text:#c4c2bc}}
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--text);background:var(--grund);
 display:flex;align-items:center;justify-content:center;padding:16px;-webkit-font-smoothing:antialiased}
@@ -747,7 +747,7 @@ h1{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600;margi
 .meldung{border-radius:var(--radius);padding:8px 11px;font-size:13px;margin:0 0 12px;background:var(--fehler-bg);color:var(--fehler-text)}
 .meldung.ok{background:var(--ok-bg);color:var(--ok-text)}
 .knopf{display:block;width:100%;padding:9px;margin-top:6px;font-size:14px;font-weight:500;text-align:center;text-decoration:none;
-color:#fff;background:var(--accent);border:1px solid var(--accent);border-radius:var(--radius)}
+color:var(--accent-text);background:var(--accent);border:1px solid var(--accent);border-radius:var(--radius)}
 .knopf:hover{filter:brightness(.92)}.knopf:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .fuss{text-align:center;font-size:12px;color:var(--muted);margin:16px 0 0;overflow-wrap:anywhere}
 label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}

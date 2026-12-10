@@ -32,6 +32,7 @@ struct Farben {
     gut: Color32,
     warn: Color32,
     schlecht: Color32,
+    auf_akzent: Color32,
 }
 
 const HELL: Farben = Farben {
@@ -42,10 +43,11 @@ const HELL: Farben = Farben {
     muted: Color32::from_rgb(0x86, 0x84, 0x7f),
     rand: Color32::from_rgb(0xe2, 0xe2, 0xdf),
     hover: Color32::from_rgb(0xe7, 0xe7, 0xe4),
-    akzent: Color32::from_rgb(0x1b, 0x6e, 0xc2),
-    gut: Color32::from_rgb(0x1a, 0x7f, 0x37),
-    warn: Color32::from_rgb(0x8a, 0x5a, 0x0b),
-    schlecht: Color32::from_rgb(0xc0, 0x39, 0x2b),
+    akzent: Color32::from_rgb(0x25, 0x25, 0x23),
+    gut: Color32::from_rgb(0x25, 0x25, 0x23),
+    warn: Color32::from_rgb(0x6b, 0x69, 0x64),
+    schlecht: Color32::from_rgb(0x25, 0x25, 0x23),
+    auf_akzent: Color32::WHITE,
 };
 
 const DUNKEL: Farben = Farben {
@@ -56,10 +58,11 @@ const DUNKEL: Farben = Farben {
     muted: Color32::from_rgb(0x9a, 0x98, 0x92),
     rand: Color32::from_rgb(0x3a, 0x3a, 0x37),
     hover: Color32::from_rgb(0x33, 0x33, 0x30),
-    akzent: Color32::from_rgb(0x1b, 0x6e, 0xc2),
-    gut: Color32::from_rgb(0x6f, 0xcf, 0x83),
-    warn: Color32::from_rgb(0xe3, 0xc0, 0x4a),
-    schlecht: Color32::from_rgb(0xf2, 0x8b, 0x82),
+    akzent: Color32::from_rgb(0xec, 0xeb, 0xe8),
+    gut: Color32::from_rgb(0xec, 0xeb, 0xe8),
+    warn: Color32::from_rgb(0xb4, 0xb2, 0xac),
+    schlecht: Color32::from_rgb(0xec, 0xeb, 0xe8),
+    auf_akzent: Color32::from_rgb(0x1f, 0x1f, 0x1e),
 };
 
 pub struct App {
@@ -348,7 +351,7 @@ impl App {
                 ("Grafikkarte freigeben", f.akzent)
             };
             let knopf =
-                egui::Button::new(RichText::new(beschriftung).color(Color32::WHITE).size(14.0))
+                egui::Button::new(RichText::new(beschriftung).color(f.auf_akzent).size(14.0))
                     .fill(fuell)
                     .min_size(Vec2::new(200.0, 34.0));
             if ui.add(knopf).clicked() {
@@ -661,7 +664,7 @@ impl App {
 
         let geaendert = self.entwurf != self.einst;
         ui.horizontal(|ui| {
-            let knopf = egui::Button::new(RichText::new("Speichern").color(Color32::WHITE))
+            let knopf = egui::Button::new(RichText::new("Speichern").color(f.auf_akzent))
                 .fill(if geaendert { f.akzent } else { f.muted });
             if ui.add_enabled(geaendert, knopf).clicked() {
                 self.speichern();
@@ -808,7 +811,7 @@ impl App {
                         );
                         ui.horizontal(|ui| {
                             let k =
-                                egui::Button::new(RichText::new("Verbinden").color(Color32::WHITE))
+                                egui::Button::new(RichText::new("Verbinden").color(f.auf_akzent))
                                     .fill(f.akzent);
                             if ui.add(k).clicked() {
                                 let z = self.zustand.clone();
@@ -867,7 +870,7 @@ impl App {
                             ui.label("Bestätigt, warte auf die Zentrale …");
                         } else {
                             let k = egui::Button::new(
-                                RichText::new("Code stimmt").color(Color32::WHITE),
+                                RichText::new("Code stimmt").color(f.auf_akzent),
                             )
                             .fill(f.akzent);
                             if ui.add(k).clicked() {
@@ -915,7 +918,7 @@ impl App {
                     ui.label(RichText::new(fund.adresse.to_string()).color(f.muted));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let knopf =
-                            egui::Button::new(RichText::new("Koppeln").color(Color32::WHITE))
+                            egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent))
                                 .fill(f.akzent);
                         if ui.add_enabled(!beschaeftigt, knopf).clicked() {
                             ziel = Some(std::net::SocketAddr::new(fund.adresse, fund.port));
@@ -931,7 +934,7 @@ impl App {
                         .hint_text("Adresse der Zentrale, z. B. 192.168.1.10")
                         .desired_width(280.0),
                 );
-                let knopf = egui::Button::new(RichText::new("Koppeln").color(Color32::WHITE))
+                let knopf = egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent))
                     .fill(f.akzent);
                 if ui.add_enabled(!beschaeftigt, knopf).clicked() {
                     match kopplung::adresse_lesen(&self.server_eingabe) {
