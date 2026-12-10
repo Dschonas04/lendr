@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.3.0
+
+- App und Zentrale nur noch in Schwarz, Grau und Weiß. Die Akzentfarbe in der Zentrale ist nicht mehr wählbar.
+- App: Abschnitte ohne Rahmen, Ecken mit 4 px, die Bildlaufleiste hat eine eigene Spur und liegt nicht mehr über dem Inhalt.
+- Abhängigkeiten aktualisiert, Go 1.27.5.
+
 ## 2.2.1
 
 - Zentrale: Ein gescheiterter Modellstart steht jetzt in der Tabelle („Start gescheitert“) und im Protokoll, mit Grund. Vorher passierte scheinbar nichts.
