@@ -242,7 +242,8 @@ impl App {
         ui.add_space(14.0);
         let breite = ui.available_width();
         let (r, _) = ui.allocate_exact_size(Vec2::new(breite, 1.0), egui::Sense::hover());
-        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, f.rand));
+        ui.painter()
+            .hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, f.rand));
         ui.add_space(10.0);
     }
 
@@ -873,10 +874,9 @@ impl App {
                             ui.spinner();
                             ui.label("Bestätigt, warte auf die Zentrale …");
                         } else {
-                            let k = egui::Button::new(
-                                RichText::new("Code stimmt").color(f.auf_akzent),
-                            )
-                            .fill(f.akzent);
+                            let k =
+                                egui::Button::new(RichText::new("Code stimmt").color(f.auf_akzent))
+                                    .fill(f.akzent);
                             if ui.add(k).clicked() {
                                 *lokal.lock().unwrap() = Some(true);
                             }
@@ -921,9 +921,8 @@ impl App {
                     ui.label(RichText::new(&fund.name).strong());
                     ui.label(RichText::new(fund.adresse.to_string()).color(f.muted));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let knopf =
-                            egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent))
-                                .fill(f.akzent);
+                        let knopf = egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent))
+                            .fill(f.akzent);
                         if ui.add_enabled(!beschaeftigt, knopf).clicked() {
                             ziel = Some(std::net::SocketAddr::new(fund.adresse, fund.port));
                         }
@@ -938,8 +937,8 @@ impl App {
                         .hint_text("Adresse der Zentrale, z. B. 192.168.1.10")
                         .desired_width(280.0),
                 );
-                let knopf = egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent))
-                    .fill(f.akzent);
+                let knopf =
+                    egui::Button::new(RichText::new("Koppeln").color(f.auf_akzent)).fill(f.akzent);
                 if ui.add_enabled(!beschaeftigt, knopf).clicked() {
                     match kopplung::adresse_lesen(&self.server_eingabe) {
                         Ok(a) => ziel = Some(a),
