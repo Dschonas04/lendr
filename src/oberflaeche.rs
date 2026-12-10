@@ -183,7 +183,7 @@ impl App {
     }
 
     fn farben(ctx: &egui::Context) -> &'static Farben {
-        if ctx.style().visuals.dark_mode {
+        if ctx.global_style().visuals.dark_mode {
             &DUNKEL
         } else {
             &HELL
@@ -192,7 +192,7 @@ impl App {
 
     fn stil(ctx: &egui::Context) {
         let f = Self::farben(ctx);
-        let mut s = (*ctx.style()).clone();
+        let mut s = (*ctx.global_style()).clone();
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.spacing.button_padding = Vec2::new(12.0, 6.0);
         s.spacing.interact_size.y = 30.0;
@@ -220,7 +220,7 @@ impl App {
         v.widgets.hovered.corner_radius = CornerRadius::same(4);
         v.widgets.active.corner_radius = CornerRadius::same(4);
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, f.rand);
-        ctx.set_style(s);
+        ctx.set_global_style(s);
     }
 
     /// Abschnitt ohne Kasten: kleine Überschrift, Inhalt auf derselben Fläche, feine Linie darunter.
@@ -247,13 +247,13 @@ impl App {
         ui.add_space(10.0);
     }
 
-    fn seitenleiste(&mut self, ctx: &egui::Context) {
-        let f = Self::farben(ctx);
-        egui::SidePanel::left("seitenleiste")
-            .exact_width(200.0)
+    fn seitenleiste(&mut self, aussen: &mut egui::Ui) {
+        let f = Self::farben(aussen.ctx());
+        egui::Panel::left("seitenleiste")
+            .exact_size(200.0)
             .resizable(false)
             .frame(egui::Frame::new().fill(f.seitenleiste).inner_margin(12))
-            .show(ctx, |ui| {
+            .show(aussen, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(t) = &self.logo {
                         ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(26.0)));
@@ -1002,8 +1002,12 @@ impl App {
     }
 }
 
+/// Bildaufnahme für `--bild`: der Rückruf von egui legt das Bild hier ab.
+static BILD: std::sync::Mutex<Option<Arc<egui::ColorImage>>> = std::sync::Mutex::new(None);
+
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if std::mem::take(&mut self.minimieren) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
@@ -1027,7 +1031,7 @@ impl eframe::App for App {
             i.raw
                 .dropped_files
                 .iter()
-                .filter_map(|d| d.path.clone())
+                .map(|d| d.path().to_path_buf())
                 .collect()
         });
         for p in gezogen {
@@ -1068,7 +1072,7 @@ impl eframe::App for App {
             hintergrund::verstecken(ctx);
         }
         Self::stil(ctx);
-        self.seitenleiste(ctx);
+        self.seitenleiste(ui);
         let f = Self::farben(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(f.bg).inner_margin(egui::Margin {
@@ -1077,7 +1081,7 @@ impl eframe::App for App {
                 top: 24,
                 bottom: 24,
             }))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
@@ -1099,18 +1103,13 @@ impl eframe::App for App {
         if let Some(pfad) = self.bild.clone() {
             if !self.bild_angefordert && ctx.cumulative_pass_nr() > 5 && ctx.input(|i| i.time) > 4.0
             {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                ctx.request_screenshot(|b| *BILD.lock().unwrap() = Some(b));
                 self.bild_angefordert = true;
             }
-            let bild = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Screenshot { image, .. } => Some(Arc::clone(image)),
-                    _ => None,
-                })
-            });
+            let bild = BILD.lock().unwrap().take();
             if let Some(b) = bild {
-                let [w, h] = b.size;
-                let px: Vec<u8> = b.pixels.iter().flat_map(|c| c.to_array()).collect();
+                let [w, h] = b.resolution();
+                let px: Vec<u8> = b.pixels().iter().flat_map(|c| c.to_array()).collect();
                 if let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, px) {
                     let _ = img.save(&pfad);
                 }

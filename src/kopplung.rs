@@ -56,8 +56,11 @@ impl Suche {
                                     .trim_end_matches('.')
                                     .to_string()
                             });
-                        let Some(adresse) =
-                            info.get_addresses().iter().find(|a| a.is_ipv4()).copied()
+                        let Some(adresse) = info
+                            .get_addresses()
+                            .iter()
+                            .find(|a| a.is_ipv4())
+                            .map(|a| a.to_ip_addr())
                         else {
                             continue;
                         };
@@ -196,7 +199,7 @@ pub fn koppeln(
     // Agent-Teil der Mitschrift: X25519 und ML-KEM zusammen.
     let mut agent_teil = eigen.as_bytes().to_vec();
     agent_teil.extend_from_slice(&ek);
-    let rechner = sysinfo::System::host_name().unwrap_or_else(|| "Spreadr".into());
+    let rechner = sysinfo::System::host_name().unwrap_or_else(|_| "Spreadr".into());
     let rechner: String = rechner
         .chars()
         .filter(|c| c.is_alphanumeric() || " ._-'".contains(*c))

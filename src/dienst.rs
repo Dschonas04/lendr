@@ -191,7 +191,9 @@ fn pid_datei() -> std::path::PathBuf {
 fn reste_beenden(z: &Geteilt) {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let basis = daten_ordner().join("llama");
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
@@ -227,7 +229,9 @@ pub fn waechter(kind_pid: u32) {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let eltern = std::os::unix::process::parent_id();
     let pid = Pid::from_u32(kind_pid);
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return;
+    };
     loop {
         std::thread::sleep(Duration::from_secs(1));
         sys.refresh_processes_specifics(

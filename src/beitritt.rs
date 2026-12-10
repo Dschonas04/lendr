@@ -361,7 +361,7 @@ pub fn beitreten(x: &Einladung) -> Result<ZentraleInfo, Fehler> {
         hex::decode(&x.geheimnis).map_err(|_| Fehler::Endgueltig("Einladung kaputt".into()))?;
     let e = Einstellungen::laden();
     let rechner: String = sysinfo::System::host_name()
-        .unwrap_or_else(|| "Spreadr".into())
+        .unwrap_or_else(|_| "Spreadr".into())
         .chars()
         .filter(|c| c.is_alphanumeric() || " ._-'".contains(*c))
         .take(64)

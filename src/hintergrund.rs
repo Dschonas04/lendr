@@ -34,7 +34,7 @@ fn zeile(s: &mut TcpStream) -> Option<String> {
 }
 
 fn nachweis(nonce: &str) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     let e = crate::einstellungen::Einstellungen::laden();
     let mut m = Hmac::<sha2::Sha256>::new_from_slice(e.schluessel.as_bytes()).expect("hmac");
     m.update(b"lendr-weiche\0");
@@ -249,11 +249,16 @@ impl Symbol {
         } else {
             crate::bild_rgba(crate::LOGO_PNG, 32)?
         };
-        let symbol = TrayIconBuilder::new()
+        let icon = tray_icon::Icon::from_rgba(px, w, h).ok()?;
+        let bau = TrayIconBuilder::new()
             .with_menu(Box::new(menue))
-            .with_tooltip("Spreadr")
-            .with_icon(tray_icon::Icon::from_rgba(px, w, h).ok()?)
-            .with_icon_as_template(cfg!(target_os = "macos"))
+            .with_tooltip("Spreadr");
+        // macOS: Vorlage, damit das Symbol der hellen und dunklen Menüleiste folgt.
+        #[cfg(target_os = "macos")]
+        let bau = bau.with_icon_templated(icon);
+        #[cfg(not(target_os = "macos"))]
+        let bau = bau.with_icon(icon);
+        let symbol = bau
             .with_menu_on_left_click(cfg!(target_os = "macos"))
             .build()
             .ok()?;
@@ -263,7 +268,7 @@ impl Symbol {
             freigabe.id().clone(),
             beenden.id().clone(),
         );
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             if e.id == id_oeffnen {
                 zeigen();
             } else if e.id == id_freigabe {
@@ -280,7 +285,7 @@ impl Symbol {
                 dienst.lock().unwrap().stoppen();
                 std::process::exit(0);
             }
-        }));
+        })));
         TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,

@@ -8,7 +8,7 @@
 use crate::dienst::{self, Dienst, Phase};
 use crate::einstellungen::{Einstellungen, Variante};
 use crate::zugang::Zugang;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -38,7 +38,7 @@ fn jetzt() -> i64 {
 }
 
 fn rechnername() -> String {
-    sysinfo::System::host_name().unwrap_or_else(|| "Spreadr".into())
+    sysinfo::System::host_name().unwrap_or_else(|_| "Spreadr".into())
 }
 
 #[derive(Serialize)]

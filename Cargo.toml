@@ -43,7 +43,7 @@ winreg = "0.56"
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
 
 [build-dependencies]
 winresource = "0.1"
