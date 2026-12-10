@@ -196,6 +196,10 @@ impl App {
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.spacing.button_padding = Vec2::new(12.0, 6.0);
         s.spacing.interact_size.y = 30.0;
+        // Feste Bildlaufleiste mit eigenem Platz, damit sie nicht über Zahlen am rechten Rand liegt.
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        s.spacing.scroll.bar_width = 6.0;
+        s.spacing.scroll.bar_inner_margin = 6.0;
         let v = &mut s.visuals;
         v.panel_fill = f.bg;
         v.window_fill = f.flaeche;
@@ -1068,13 +1072,27 @@ impl eframe::App for App {
         self.seitenleiste(ctx);
         let f = Self::farben(ctx);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(f.bg).inner_margin(egui::Margin::symmetric(32, 24)))
+            .frame(egui::Frame::new().fill(f.bg).inner_margin(egui::Margin {
+                left: 32,
+                right: 10,
+                top: 24,
+                bottom: 24,
+            }))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| match self.seite {
-                    Seite::Freigabe => self.seite_freigabe(ui),
-                    Seite::Server => self.seite_server(ui),
-                    Seite::Einstellungen => self.seite_einstellungen(ui),
-                    Seite::Protokoll => self.seite_protokoll(ui),
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: 0,
+                            right: 16,
+                            top: 0,
+                            bottom: 0,
+                        })
+                        .show(ui, |ui| match self.seite {
+                            Seite::Freigabe => self.seite_freigabe(ui),
+                            Seite::Server => self.seite_server(ui),
+                            Seite::Einstellungen => self.seite_einstellungen(ui),
+                            Seite::Protokoll => self.seite_protokoll(ui),
+                        });
                 });
             });
 
